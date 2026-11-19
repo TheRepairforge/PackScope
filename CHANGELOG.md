@@ -9,6 +9,13 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [Unreleased]
+
+### Added
+- **Russian.** The words shared with the PocketOBI screen come from the firmware's Russian
+  (PocketOBI 2.9.0, a user's draft, PocketOBI #37); the app-only text is our own provisional
+  translation. A review by a native speaker is wanted.
+
 ## [1.2.0] - 2026-11-15
 
 ### Added

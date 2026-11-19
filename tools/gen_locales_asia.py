@@ -36,7 +36,7 @@ sys.path.insert(0, str(_HERE))
 from gen_locales import DEFAULT_OUT, _c_string_literals  # noqa: E402
 
 # Desk language code -> firmware header suffix / array suffix.
-ASIA = {"ja": "JA", "ko": "KO", "zh": "ZH", "zh_tw": "ZH_TW", "vi": "VI", "pl": "PL"}
+ASIA = {"ja": "JA", "ko": "KO", "zh": "ZH", "zh_tw": "ZH_TW", "vi": "VI", "pl": "PL", "ru": "RU"}
 DEFAULT_FW = _HERE.parent.parent / "PocketOBI"
 _PH = re.compile(r"%[-0-9.]*[dsfX]|\{[a-z_]+(?::[^}]*)?\}")
 
@@ -83,7 +83,8 @@ def main() -> int:
     args = ap.parse_args()
     from desk_strings_asia import ASIA as OVER        # noqa: E402
     from desk_strings_pl import PL                    # noqa: E402
-    OVER = {**OVER, "pl": PL}
+    from desk_strings_ru import RU                    # noqa: E402
+    OVER = {**OVER, "pl": PL, "ru": RU}
 
     en = json.loads((args.out / "en.json").read_text(encoding="utf-8"))
     bad = 0

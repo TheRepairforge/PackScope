@@ -135,6 +135,15 @@ def test_polish_shares_the_device_words():
     i18n.set_language("en")
 
 
+def test_russian_shares_the_device_words():
+    # S_* from the firmware's Russian column (PocketOBI 2.9.0, PocketOBI #37); the Desk text names
+    # the device menus as the device does ("Сервис › Мост с ПК").
+    i18n.set_language("ru")
+    assert i18n.t("S_PC_BRIDGE") == "Мост с ПК"
+    assert "Сервис › Мост с ПК" in i18n.t("DESK_CONN_TIP")
+    i18n.set_language("en")
+
+
 def test_placeholders_match_english_in_every_language():
     import re
     ph = re.compile(r"%[-0-9.]*[dsfX]|\{[a-z_]+(?::[^}]*)?\}")
