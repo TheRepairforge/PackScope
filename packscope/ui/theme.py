@@ -8,13 +8,7 @@ time, so they follow the active palette too.
 
 from __future__ import annotations
 
-from ..models import (
-    CELL_V_CRIT,
-    CELL_V_MIN,
-    DIFF_BAD,
-    DIFF_WARN,
-    Verdict,
-)
+from ..core.verdict import Verdict
 
 FONT_FAMILY = "Segoe UI"
 MONO_FAMILY = "Consolas"
@@ -53,6 +47,30 @@ _LIGHT = dict(
 )
 _PALETTES = {"dark": _DARK, "light": _LIGHT}
 mode = "dark"
+accent_override = None      # (dark_hex, light_hex) set by the connected gamme, or None
+
+
+def _blend(h1: str, h2: str, f: float) -> str:
+    a = [int(h1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(h2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(a[i] + (b[i] - a[i]) * f) for i in range(3))
+
+
+def _luma(h: str) -> float:
+    r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def _apply_accent() -> None:
+    if not accent_override:
+        return
+    base = accent_override[0 if mode == "dark" else 1]
+    g = globals()
+    g["ACCENT"] = base
+    g["ACCENT_HOVER"] = _blend(base, "#FFFFFF", 0.18)
+    g["ACCENT_DIM"] = _blend(base, g["BG"], 0.55)
+    g["ACCENT_INK"] = "#04130C" if _luma(base) > 140 else "#FFFFFF"
+    g["MAKITA_TEAL"] = base          # the sidebar logo tint follows the brand accent
 
 
 def apply(new_mode: str) -> None:
@@ -60,6 +78,14 @@ def apply(new_mode: str) -> None:
     global mode
     mode = new_mode if new_mode in _PALETTES else "dark"
     globals().update(_PALETTES[mode])
+    _apply_accent()
+
+
+def set_accent(pair) -> None:
+    """Brand accent as (dark_hex, light_hex), or None for PackScope's own. Rebuild after."""
+    global accent_override
+    accent_override = pair
+    apply(mode)
 
 
 apply("dark")   # default
@@ -75,10 +101,12 @@ def verdict_bg(v: Verdict) -> str:
             Verdict.SUSPECT: ORANGE_BG, Verdict.REAL_FAULT: RED_BG}.get(v, PANEL2)
 
 
-def cell_color(v: float, mn: float, diff: float) -> str:
-    """Bar color for a cell, mirroring the firmware/mockup rules."""
-    if v < CELL_V_MIN or v < CELL_V_CRIT:
-        return RED
-    if abs(v - mn) < 1e-6 and diff > DIFF_WARN:
-        return RED if diff > DIFF_BAD else AMBER
-    return GREEN
+def kind_color(kind: str) -> str:
+    """Semantic colour key -> palette colour (read at call time, follows light/dark)."""
+    return {"green": GREEN, "amber": AMBER, "orange": ORANGE, "red": RED,
+            "accent": ACCENT, "muted": MUTED, "text": TEXT, "dim": DIM}.get(kind, MUTED)
+
+
+def kind_bg(kind: str) -> str:
+    return {"green": GREEN_BG, "amber": AMBER_BG, "orange": ORANGE_BG, "red": RED_BG,
+            "accent": ACCENT_DIM}.get(kind, PANEL2)

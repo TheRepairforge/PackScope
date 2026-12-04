@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import i18n
+from ... import i18n
 from .decode import LF_CS0, LF_CS1, LF_CS2, LF_N34, lock_causes
 from .models import (
     CELL_V_DEAD,
@@ -30,7 +30,13 @@ from .models import (
     HwFault,
     Reading,
     Verdict,
+    f32,
 )
+
+# The firmware compares the float spread against 0.30f / 0.15f (pocketobi.h).
+_DIFF_BAD = f32(DIFF_BAD)
+_DIFF_WARN = f32(DIFF_WARN)
+_CELL_ABSENT = f32(0.1)     # firmware: cell > 0.1f (a 100 mV reading counts as absent)
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +68,7 @@ def thermistor_suspect(r: Reading) -> bool:
         return False
     if temp_implausible(r.temp_cell) or temp_implausible(r.temp_mosfet):
         return False
-    return abs(r.temp_mosfet - r.temp_cell) > TEMP_SPREAD_BAD
+    return f32(abs(r.temp_mosfet - r.temp_cell)) > TEMP_SPREAD_BAD   # float gap, as the firmware
 
 
 # ---------------------------------------------------------------------------
@@ -86,10 +92,12 @@ def find_hardware_fault(r: Reading) -> Tuple[HwFault, int, Optional[str]]:
         if CELL_V_SENSE <= r.cell[i] < CELL_V_DEAD:
             return HwFault.WEAK_CELL, i + 1, f"Measure group {i + 1} with a DMM"
 
-    if r.cell_diff > DIFF_BAD:
+    if r.cell_diff > _DIFF_BAD:
+        # An F0513 cell is never an absent slot: at 0 V after its re-reads it is the lowest
+        # group (firmware: findHardwareFault, PocketOBI #88).
         lo, mn = 0, 9.0
         for i in range(r.cell_count):
-            if 0.1 < r.cell[i] < mn:
+            if (is_f0513 or r.cell[i] > _CELL_ABSENT) and r.cell[i] < mn:
                 mn, lo = r.cell[i], i
         return HwFault.IMBALANCE, lo + 1, f"Group {lo + 1} low: slow-charge, recheck"
 
@@ -115,9 +123,9 @@ def compute_verdict(r: Reading) -> Verdict:
     if r.pack_voltage < 5.0:
         return Verdict.UNKNOWN
 
-    red = r.cell_diff > DIFF_BAD
+    red = r.cell_diff > _DIFF_BAD
     for i in range(r.cell_count):
-        if 0.1 < r.cell[i] < CELL_V_DEAD:      # genuinely dead cell (< 2.0 V)
+        if _CELL_ABSENT < r.cell[i] < CELL_V_DEAD:      # genuinely dead cell (< 2.0 V)
             red = True
     if thermistor_fault(r):                    # pinned sensor = confirmed fault
         red = True
@@ -134,7 +142,7 @@ def compute_verdict(r: Reading) -> Verdict:
     # floor, with no imbalance (that would have gone red above). Not a fault - it charges
     # back up - but not healthy either. Orange: a uniform ~2.2 V is recoverable.
     for i in range(r.cell_count):
-        if 0.1 < r.cell[i] < CELL_V_MIN:
+        if _CELL_ABSENT < r.cell[i] < CELL_V_MIN:
             return Verdict.SUSPECT
     if thermistor_suspect(r):                   # sensors disagree (empirical)
         return Verdict.SUSPECT
@@ -183,9 +191,9 @@ def cell_spread_grade(diff: float) -> tuple:
     """Cosmetic grade word + colour-key for the cell-spread metric. Bound to the
     firmware thresholds (DIFF_WARN / DIFF_BAD) so it can never disagree with the
     verdict; the <0.05 'excellent' is a purely cosmetic sub-level of 'balanced'."""
-    if diff >= DIFF_BAD:
+    if diff > _DIFF_BAD:               # strict, as the firmware (display.cpp cellColor / KPI)
         return "CRITICAL", "red"
-    if diff >= DIFF_WARN:
+    if diff > _DIFF_WARN:
         return "WARNING", "amber"
     if diff >= 0.05:
         return "GOOD", "green"
@@ -340,6 +348,7 @@ def diagnose(r: Reading, recently_used: bool = False) -> dict:
 
     return {
         "verdict": v,
+        "lock_causes": causes,                      # LF_* mask, 0 = nothing to unlock (fw lockCauses)
         "charger_lock": lock_causes_text(causes),   # "" if none
         "latched": r.latched_fault,
         "thermistor_state": therm_state,            # 0 ok / 1 fault / 2 suspect

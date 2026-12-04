@@ -8,9 +8,11 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import db, decode, protocol
+from packscope import db
+from packscope.gammes.makita import GAMME as MAKITA
+from packscope.gammes.makita import decode, protocol
 from packscope.bridge import FakeBridge
-from packscope.models import Reading, Verdict
+from packscope.gammes.makita.models import Reading, Verdict
 
 
 def healthy_bridge(model=b"BL1860B", serial="1807050214BC4E37"):
@@ -30,7 +32,7 @@ def healthy_bridge(model=b"BL1860B", serial="1807050214BC4E37"):
 def test_insert_and_get():
     conn = db.connect_memory()
     r = protocol.read_all(healthy_bridge())
-    rid = db.insert_reading(conn, r, fw_version="0.9.6", user_note="bench pack")
+    rid = db.insert_reading(conn, MAKITA, r, fw_version="0.9.6", user_note="bench pack")
 
     row = db.get_reading(conn, rid)
     assert row["serial_no"] == "1807050214BC4E37"
@@ -52,7 +54,7 @@ def test_insert_and_get():
 def test_raw_frame_is_redecodable():
     conn = db.connect_memory()
     r = protocol.read_all(healthy_bridge())
-    rid = db.insert_reading(conn, r)
+    rid = db.insert_reading(conn, MAKITA, r)
     row = db.get_reading(conn, rid)
 
     raw = json.loads(row["raw_frame_hex"])
@@ -66,8 +68,8 @@ def test_raw_frame_is_redecodable():
 def test_history_and_list():
     conn = db.connect_memory()
     r = protocol.read_all(healthy_bridge())
-    db.insert_reading(conn, r, read_at="2026-08-01T10:00:00")
-    db.insert_reading(conn, r, read_at="2026-08-05T10:00:00")
+    db.insert_reading(conn, MAKITA, r, read_at="2026-08-01T10:00:00")
+    db.insert_reading(conn, MAKITA, r, read_at="2026-08-05T10:00:00")
 
     hist = db.get_history(conn, "1807050214BC4E37")
     assert len(hist) == 2
@@ -81,10 +83,10 @@ def test_history_and_list():
 
 def test_list_family_and_search():
     conn = db.connect_memory()
-    db.insert_reading(conn, protocol.read_all(healthy_bridge()))
+    db.insert_reading(conn, MAKITA, protocol.read_all(healthy_bridge()))
     db.insert_reading(
         conn,
-        protocol.read_all(healthy_bridge(model=b"BL1850B", serial="1809150211AA0102")),
+        MAKITA, protocol.read_all(healthy_bridge(model=b"BL1850B", serial="1809150211AA0102")),
         user_note="locked one",
     )
 
@@ -96,9 +98,9 @@ def test_list_family_and_search():
 
 def test_clear_and_invalid():
     conn = db.connect_memory()
-    db.insert_reading(conn, protocol.read_all(healthy_bridge()))
+    db.insert_reading(conn, MAKITA, protocol.read_all(healthy_bridge()))
     db.clear_history(conn)
     assert db.list_batteries(conn) == []
 
     with pytest.raises(ValueError):
-        db.insert_reading(conn, Reading())          # invalid -> refused
+        db.insert_reading(conn, MAKITA, Reading())          # invalid -> refused

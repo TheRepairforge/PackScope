@@ -1,0 +1,7 @@
+# build artefacts
+build/
+*.exe
+*.o
+vectors.csv
+cpp_out.txt
+__pycache__/

@@ -74,8 +74,8 @@ def test_desk_only_keys_present_and_translated():
 
 
 def test_diagnose_translates_but_db_detail_stays_english():
-    from packscope.models import Reading
-    from packscope import verdict as V
+    from packscope.gammes.makita.models import Reading
+    from packscope.gammes.makita import verdict as V
     # Pinned-thermistor reading -> THERMISTOR finding (see test_verdict ground truth).
     r = Reading(valid=True)
     r.cell = [3.13] * 5
@@ -98,8 +98,8 @@ def test_diagnose_translates_but_db_detail_stays_english():
 def test_verdict_key_matches_english_label():
     # The UI translates the verdict word via i18n.t(verdict_key(v)); in English it
     # must equal verdict_label(v) exactly (no wording gap with the firmware).
-    from packscope.models import Verdict
-    from packscope.verdict import verdict_key, verdict_label
+    from packscope.gammes.makita.models import Verdict
+    from packscope.gammes.makita.verdict import verdict_key, verdict_label
     i18n.set_language("en")
     for v in Verdict:
         assert i18n.t(verdict_key(v)) == verdict_label(v)

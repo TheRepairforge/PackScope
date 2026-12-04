@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from .models import Reading
+from .models import CELL_V_IMPLAUS, Reading, f32, pack_v_out_of_range
 
 
 # ---------------------------------------------------------------------------
@@ -229,13 +229,17 @@ def f0513_model_string(byte1: int, byte2: int) -> str:
 def apply_live_standard(r: Reading, payload: Sequence[int]) -> None:
     """Decode the standard live-data payload into ``r`` (ino: readLiveData, standard path)."""
     p = payload
-    r.pack_voltage = le16(p, 0) / 1000.0
-    r.cell = [le16(p, 2 + 2 * i) / 1000.0 for i in range(r.cell_count)]   # 4 on a 14.4 V pack (#28)
-    r.cell_diff = max(r.cell) - min(r.cell)
+    r.pack_voltage = f32(le16(p, 0) / 1000.0)
+    r.cell = [f32(le16(p, 2 + 2 * i) / 1000.0) for i in range(r.cell_count)]   # 4 on a 14.4 V pack (#28)
+    r.cell_diff = f32(max(r.cell) - min(r.cell))     # float, as the firmware (bat.cellDiff)
+    # A marginal D7 answer trends every byte to 0xFF (62-65 V cells, issue #16): the firmware
+    # rejects it as no read (ino: readLiveData, #54), and so does the pack window (< 5 V, > 22 V).
+    if any(c > CELL_V_IMPLAUS for c in r.cell) or pack_v_out_of_range(r):
+        r.valid = False
     # Temperature is 1/10 K: T_C = raw/10 - 273.15 (ino: readLiveData). Confirmed on
     # real packs; a dead thermistor pins near raw 2430 (= -30 C).
-    r.temp_cell = le16(p, 14) / 10.0 - 273.15
-    r.temp_mosfet = le16(p, 16) / 10.0 - 273.15
+    r.temp_cell = f32(le16(p, 14) / 10.0 - 273.15)     # float, as bat.tempCell
+    r.temp_mosfet = f32(le16(p, 16) / 10.0 - 273.15)
     r.board_temp_valid = True         # D7 path exposes both sensors (ino: readLiveData)
 
 
@@ -246,12 +250,22 @@ def apply_live_f0513(r: Reading, cells_raw: Sequence[int], temp_raw: int) -> Non
     whose D7 read is silent. ``cells_raw`` is the 5 per-cell u16 values (mV),
     ``temp_raw`` the raw cell-temperature u16.
     """
-    r.cell = [cells_raw[i] / 1000.0 for i in range(r.cell_count)]   # 4 on a 14.4 V pack (#28)
-    r.pack_voltage = sum(r.cell)
-    r.cell_diff = max(r.cell) - min(r.cell)
+    r.cell = [f32(cells_raw[i] / 1000.0) for i in range(r.cell_count)]   # 4 on a 14.4 V pack (#28)
+    # A partial / mid-dropout read comes back 0xFFFF (65.5 V): a cell above 5 V means the
+    # burst was not fully answered, and the firmware drops the whole reading (ino:
+    # readF0513Cells returns false -> no pack). Without this the Desk called it REAL_FAULT.
+    if any(c > CELL_V_IMPLAUS for c in r.cell):
+        r.valid = False
+    s = 0.0
+    for c in r.cell:                   # float sum, in order, as the firmware
+        s = f32(s + c)
+    r.pack_voltage = s
+    if pack_v_out_of_range(r):         # < 5 V or > 22 V, as the firmware's readAllData (#54)
+        r.valid = False
+    r.cell_diff = f32(max(r.cell) - min(r.cell))
     # Same 1/10 K encoding as the standard path (ino: readF0513Cells). Confirmed on a
     # real F0513 pack (raw 2972 -> 24 C; a /100 decode gives an implausible 29.7 C).
-    r.temp_cell = temp_raw / 10.0 - 273.15
+    r.temp_cell = f32(temp_raw / 10.0 - 273.15)
     r.temp_mosfet = -1.0               # no board sensor on the single-sensor path
     r.board_temp_valid = False         # single sensor: ignore temp_mosfet
 

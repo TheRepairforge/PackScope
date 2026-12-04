@@ -1,0 +1,77 @@
+"""Tool ID -> generic CATEGORY (never a vendor model name). Mirrors PocketOBI-BSL/toolcat.cpp.
+
+The pack reports which tools it has powered as numeric ids; we show only our own
+short category word for each, or "?" when the id is not known.
+"""
+
+from __future__ import annotations
+
+_CATEGORY_BY_ID = {
+    1: "Demo Hammer", 2: "Screwdriver", 3: "Grinder",
+    4: "Rotary Hammer", 5: "Rotary Hammer", 6: "Rotary Hammer",
+    7: "Demo Hammer", 8: "Grinder", 9: "Grinder",
+    10: "Grinder", 11: "Grinder", 12: "Grinder",
+    13: "Grinder", 14: "Grinder", 15: "Impact Wrench",
+    16: "Impact Wrench", 17: "Impact Wrench", 18: "Impact Wrench",
+    19: "Impact Wrench", 20: "Impact Wrench", 21: "Impact Wrench",
+    22: "Impact Wrench", 23: "Impact Wrench", 24: "Impact Wrench",
+    25: "Impact Wrench", 29: "Impact Wrench", 30: "Recip Saw",
+    31: "Circular Saw", 32: "Grinder", 33: "Grinder",
+    34: "Grinder", 35: "Demo Hammer", 36: "Rotary Hammer",
+    10001: "Other", 10002: "Other", 10003: "Other",
+    10004: "Grinder", 10005: "Circular Saw", 10006: "Circular Saw",
+    10007: "Impact Driver", 10008: "Driver Drill", 10009: "Rotary Hammer",
+    10010: "Rotary Hammer", 10011: "Circular Saw", 10012: "Impact Driver",
+    10013: "Impact Wrench", 10014: "Recip Saw", 10015: "Circular Saw",
+    10016: "Circular Saw", 10017: "Sander/Pol?", 10018: "Circular Saw",
+    10019: "Nailer", 10020: "Sander/Pol?", 10021: "Driver Drill",
+    10022: "Driver Drill", 10023: "Hmr Drv Drill", 10024: "Impact Driver",
+    10025: "Metal Cutter", 10026: "Jigsaw", 10027: "Recip Saw",
+    10028: "Shear?", 10029: "Rotary Hammer", 10030: "Circular Saw",
+    10031: "Circular Saw", 10032: "Metal Cutter", 10033: "Circular Saw",
+    10034: "Circular Saw", 10035: "Nailer", 10036: "Jigsaw",
+    10037: "Jigsaw", 10038: "Rebar Cutter", 10039: "Grinder",
+    10040: "Metal Cutter", 10041: "Vibrator", 10042: "Nailer",
+    10043: "Screwdriver?", 10044: "Band Saw", 10045: "Impact Driver",
+    10046: "Mixer", 10047: "Vacuum", 10048: "Drill",
+    10049: "Compressor", 10050: "Other (TONE)", 10051: "Rotary Hammer",
+    10052: "Impact Wrench", 10053: "Cutoff Saw", 10054: "Brush Cutter",
+    10055: "Router", 10056: "Router", 10057: "Router",
+    10058: "Nailer", 10059: "Other (TONE)", 10060: "Nailer",
+    10061: "Polisher", 10062: "Blower", 10063: "Plunge Saw",
+    10064: "Metal Cutter", 10065: "Impact Wrench", 10066: "Circular Saw",
+    10067: "Circular Saw", 10068: "Impact Driver", 10069: "Nailer",
+    10070: "Impact Driver", 10071: "Impact Driver", 10072: "Rotary Hammer",
+    10073: "Driver Drill", 10074: "Driver Drill?", 10075: "Cutoff Saw",
+    10076: "Recip Saw", 10077: "Recip Saw", 10078: "Recip Saw",
+    10079: "Rotary Hammer", 10080: "Circular Saw", 10081: "Driver Drill",
+    10082: "Impact Wrench", 10083: "Work Light", 10084: "Impact Wrench",
+    10085: "Sander", 10086: "Circular Saw", 10087: "Impact Wrench",
+    10088: "Grinder", 10089: "Grinder", 10090: "Grinder",
+    10091: "Impact Wrench", 10092: "Impact Wrench", 10093: "Grinder",
+    10094: "Brush Cutter", 10095: "Nailer", 10096: "Drill",
+    10097: "Nailer", 10098: "Work Light", 10099: "Work Light",
+    10100: "Circular Saw", 10101: "Circular Saw", 10102: "Circular Saw",
+    10103: "Impact Driver", 10104: "Driver Drill", 10105: "Demo Hammer",
+    10106: "Nailer", 10107: "Compressor", 10108: "Circular Saw",
+    10109: "Impact Driver", 10110: "Impact Driver", 10111: "Impact Driver",
+    10112: "Impact Wrench", 10113: "Metal Shear", 10114: "Nibbler",
+    10115: "Drill", 10116: "Impact Driver", 10117: "Impact Wrench",
+    10118: "Circular Saw", 10119: "Metal Cutter", 10120: "Screwdriver",
+    10121: "Nailer", 10122: "Nailer", 10123: "Other",
+    10124: "Nailer", 10125: "Nailer", 10126: "Nailer",
+    10127: "Nailer", 10128: "Circular Saw", 10129: "Nailer",
+    10130: "Recip Saw", 10131: "Sander/Grn?", 10132: "Nailer",
+    10133: "Nailer", 10134: "Other", 10135: "Impact Wrench",
+    10136: "Garden Equip", 10137: "Garden Equip", 10138: "Blower",
+    10139: "Garden Equip", 10140: "Garden Equip", 10141: "Metal Shear",
+    10142: "Metal Shear", 10143: "Impact Driver", 10144: "Impact Driver",
+    10145: "Nailer", 10146: "Nailer", 10147: "Nailer",
+    10148: "Nailer", 10149: "Nailer", 10150: "Nailer",
+    10151: "Nailer", 10152: "Nailer", 10153: "Nailer",
+    10154: "Nailer",
+}
+
+
+def tool_category(tool_id: int) -> str:
+    return _CATEGORY_BY_ID.get(tool_id, "?")

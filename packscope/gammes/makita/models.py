@@ -11,9 +11,12 @@ naming, per the project spec.
 
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
+
+from ...core.verdict import Verdict  # noqa: F401  (re-exported for the gamme)
 
 
 # ---------------------------------------------------------------------------
@@ -28,6 +31,27 @@ CELL_V_CRIT = 3.0   # critical cell voltage
 DIFF_WARN = 0.15    # moderate imbalance, spread in volts
 DIFF_BAD = 0.30     # bad imbalance, spread in volts
 CELL_V_SENSE = 0.50  # below this = broken sense wire, not a real cell
+CELL_V_IMPLAUS = 5.0           # a cell above this is a bad read, not a cell (#54)
+PACK_V_IMPLAUS_PER_CELL = 4.4  # pack above cell_count x this (22 V for 5S) = bad read
+
+
+
+def f32(x: float) -> float:
+    """Round to IEEE-754 single precision, as the firmware's ``float`` arithmetic does.
+
+    The firmware stores cells and the spread as ``float`` and compares them against
+    ``float`` thresholds (0.30f is not 0.30). Emulating it keeps the Desk's verdict
+    identical to the device's for a spread right at a threshold.
+    """
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def pack_v_out_of_range(r: "Reading") -> bool:
+    """Pack voltage outside the firmware's read window (readAllData: packVoltage < 5.0f or >
+    cellCount * PACK_V_IMPLAUS_PER_CELL, in float). Such a read is no pack on the device, so
+    the Desk marks it invalid too and never stores it."""
+    return r.pack_voltage < 5.0 or r.pack_voltage > f32(len(r.cell) * f32(PACK_V_IMPLAUS_PER_CELL))
+
 
 TEMP_MIN_PLAUS = -20.0  # plausible temperature window, low end
 TEMP_MAX_PLAUS = 80.0   # plausible temperature window, high end
@@ -39,20 +63,6 @@ def valid_ymd(year: int, month: int, day: int) -> bool:
     """Plausible pack date (ino: fmtPackDate). Old packs read the ROM/assembly-date
     bytes back as all-FF (-> 2255/255/255) or leave them 0; only a real date formats."""
     return 2005 <= year <= 2099 and 1 <= month <= 12 and 1 <= day <= 31
-
-
-class Verdict(str, Enum):
-    """Traffic-light verdict (PocketOBI.ino, enum Verdict). Five states.
-
-    The .value strings are stable DB identifiers; the on-screen wording comes
-    from ``verdict.verdict_label()`` (matching the firmware: HEALTHY / UNLOCK /
-    POSSIBLE HW FIX / HARDWARE FIX)."""
-
-    UNKNOWN = "UNKNOWN"        # V_UNKNOWN  (no valid pack)
-    HEALTHY = "HEALTHY"        # V_HEALTHY  (green)
-    REPAIRABLE = "REPAIRABLE"  # V_REPAIRABLE (yellow, false lock our unlock clears)
-    SUSPECT = "SUSPECT"        # V_SUSPECT  (orange, soft/empirical hint: sensor spread / recoverable OD)
-    REAL_FAULT = "REAL_FAULT"  # V_FAULT    (red, confirmed hardware fault)
 
 
 class HwFault(str, Enum):

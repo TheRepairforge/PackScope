@@ -1,0 +1,56 @@
+name: Bug report
+description: Something doesn't work in PackScope — a connection that fails, a wrong reading or verdict, a crash, an export.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The versions and the pack model up front usually let us answer in one reply.
+
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+      description: What did you expect, and what did you get instead?
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: PackScope version
+      description: Shown in the window title or the About page (e.g. "1.2.0").
+    validations:
+      required: true
+
+  - type: input
+    id: fw-version
+    attributes:
+      label: PocketOBI firmware version
+      description: Shown on the device's Info screen (e.g. "2.9.0").
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+
+  - type: input
+    id: pack
+    attributes:
+      label: Battery pack(s) affected
+      placeholder: e.g. "BL1850B, 2021"
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Screenshot, error text or exported report
+      description: A screenshot of the page, the error message, or the JSON export of the reading (drag files in here).

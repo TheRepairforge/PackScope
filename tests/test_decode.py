@@ -16,8 +16,8 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import decode
-from packscope.models import Reading
+from packscope.gammes.makita import decode
+from packscope.gammes.makita.models import Reading
 
 
 def le(v):

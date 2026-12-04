@@ -13,12 +13,27 @@ from pathlib import Path
 from typing import Optional
 
 from . import db as dbmod
-from .models import CELL_V_MAX, CELL_V_MIN, DIFF_BAD, DIFF_WARN, Verdict, is_14v_model
+from . import i18n
+from .core import registry
+from .core.scale import CELL_V_MAX, CELL_V_MIN, DIFF_BAD, DIFF_WARN
+from .core.verdict import Verdict
 from .units import fmt_temp, human_dt
-from .verdict import verdict_label
 
 _VCOL = {"HEALTHY": "#1a8f5a", "REPAIRABLE": "#b8860b", "SUSPECT": "#d1561a",
          "REAL_FAULT": "#c23b3b", "UNKNOWN": "#666"}
+
+
+def _verdict_word_en(gamme_key, verdict, model=""):
+    """English word of a stored verdict, in the gamme's own wording (the card is English)."""
+    g = registry.by_key(gamme_key)
+    if g is None or verdict not in Verdict.__members__:
+        return verdict
+    prev = i18n.current()
+    i18n.set_language("en")
+    try:
+        return g.verdict_word(Verdict(verdict), model or "")
+    finally:
+        i18n.set_language(prev)
 
 
 def _cell_color(v, mn, spread):
@@ -41,8 +56,7 @@ def build_html(conn, serial_no: str, generated_at: Optional[str] = None,
     gen = generated_at or datetime.now().isoformat(timespec="minutes")
 
     verdict = latest["verdict"] or "UNKNOWN"
-    vlabel = (verdict_label(Verdict(verdict), is_14v_model(latest["model"]))
-              if verdict in Verdict.__members__ else verdict)
+    vlabel = _verdict_word_en(latest["gamme"], verdict, latest["model"])
     vcol = _VCOL.get(verdict, "#666")
     alias = (bat["alias"] if bat and bat["alias"] else "") or latest["model"] or "?"
     owner = (bat["owner"] if bat else "") or "—"
@@ -86,8 +100,12 @@ def build_html(conn, serial_no: str, generated_at: Optional[str] = None,
         for d, vv in dbmod.verdict_series(conn, serial_no))
 
     t1, t2 = latest["temp1_c"], latest["temp2_c"]
-    temp = (f"{fmt_temp(t1, unit)} / {fmt_temp(t2, unit)}"
-            if t1 is not None and t2 is not None else "—")
+    if t1 is None:
+        temp = "—"
+    elif t2 is None:                     # one temperature (HiKOKI rows since 2026-11-23)
+        temp = fmt_temp(t1, unit)
+    else:
+        temp = f"{fmt_temp(t1, unit)} / {fmt_temp(t2, unit)}"
 
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

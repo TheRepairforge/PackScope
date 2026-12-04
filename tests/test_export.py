@@ -9,12 +9,14 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import csvexport, db, protocol, report
+from packscope import csvexport, db, report
+from packscope.gammes.makita import GAMME as MAKITA
+from packscope.gammes.makita import protocol
 from tests.test_db import healthy_bridge
 
 
 def _seed(conn):
-    db.insert_reading(conn, protocol.read_all(healthy_bridge()),
+    db.insert_reading(conn, MAKITA, protocol.read_all(healthy_bridge()),
                       fw_version="0.9.6", user_note="pack A")
 
 

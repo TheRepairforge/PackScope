@@ -18,3 +18,4 @@ dist/
 
 # Claude Code local session settings — per-machine, never shared.
 .claude/
+.venv/

@@ -5,8 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope.models import HwFault, Reading
-from packscope.verdict import diagnose
+from packscope.gammes.makita.models import HwFault, Reading
+from packscope.gammes.makita.verdict import diagnose
 
 
 def reading(cells, t1, t2, latched=False, od=0):

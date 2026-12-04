@@ -5,9 +5,9 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import demo, protocol
-from packscope.models import Verdict
-from packscope.verdict import compute_verdict
+from packscope.gammes.makita import demo, protocol
+from packscope.gammes.makita.models import Verdict
+from packscope.gammes.makita.verdict import compute_verdict
 
 
 def _verdict(bridge):

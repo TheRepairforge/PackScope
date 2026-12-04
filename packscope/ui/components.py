@@ -9,17 +9,8 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from ..i18n import t
-from ..models import Verdict
+from ..core.verdict import Verdict, verdict_kind  # noqa: F401
 from . import theme
-
-_VERDICT_KIND = {
-    Verdict.HEALTHY: "green", Verdict.REPAIRABLE: "amber",
-    Verdict.SUSPECT: "orange", Verdict.REAL_FAULT: "red", Verdict.UNKNOWN: "muted",
-}
-
-
-def verdict_kind(v: Verdict) -> str:
-    return _VERDICT_KIND.get(v, "muted")
 
 def _fg(kind: str) -> str:
     # Resolved at CALL time so badges follow the active (light/dark) palette.
@@ -71,14 +62,14 @@ class Metric(ctk.CTkFrame):
     """A labelled value (small muted label above, bold value below) with an
     optional trailing badge (e.g. a grade word)."""
 
-    def __init__(self, master, app, label):
+    def __init__(self, master, app, label, big=False):
         super().__init__(master, fg_color="transparent")
         self._app = app
         ctk.CTkLabel(self, text=label, font=app.f_small, text_color=theme.MUTED,
-                     anchor="w").grid(row=0, column=0, sticky="w")
+                     anchor="w", width=0).grid(row=0, column=0, sticky="w")
         row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=1, column=0, sticky="w", pady=(1, 0))
-        self.value = ctk.CTkLabel(row, text="—", font=app.f_stat,
+        row.grid(row=1, column=0, sticky="w", pady=(10 if big else 1, 0))
+        self.value = ctk.CTkLabel(row, text="—", width=0, font=app.f_big if big else app.f_stat,
                                   text_color=theme.TEXT)
         self.value.pack(side="left")
         self.badge = StatusBadge(row, app, "", "muted")
@@ -162,27 +153,77 @@ class StepIndicator(ctk.CTkFrame):
             ln.configure(fg_color=theme.ACCENT if j < idx else theme.BORDER)
 
 
+class TabBar(ctk.CTkFrame):
+    """Underline tabs: flat text buttons, the selected one gets an accent underline."""
+
+    def __init__(self, master, app, command):
+        super().__init__(master, fg_color="transparent")
+        self._app = app
+        self._command = command
+        self._cells = {}
+        self._current = None
+
+    def set_tabs(self, titles, current=None, badges=None):
+        for c in self._cells.values():
+            c["box"].destroy()
+        self._cells = {}
+        for i, title in enumerate(titles):
+            box = ctk.CTkFrame(self, fg_color="transparent")
+            box.grid(row=0, column=i, padx=(0, 6))
+            btn = ctk.CTkButton(box, text=title, font=self._app.f_body, height=34,
+                                width=max(64, 11 * len(title) + 30),
+                                corner_radius=6, fg_color="transparent",
+                                hover_color=theme.PANEL2, text_color=theme.MUTED,
+                                command=lambda t_=title: self.select(t_, notify=True))
+            btn.grid(row=0, column=0)
+            pill = (badges or {}).get(title)
+            if pill:
+                StatusBadge(box, self._app, pill, "red").grid(row=0, column=1, padx=(0, 8))
+            bar = ctk.CTkFrame(box, width=1, height=3, corner_radius=2, fg_color="transparent")
+            bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=8)
+            self._cells[title] = {"box": box, "btn": btn, "bar": bar}
+        self.select(current or (titles[0] if titles else None))
+
+    def select(self, title, notify=False):
+        self._current = title
+        for name, c in self._cells.items():
+            on = name == title
+            c["btn"].configure(text_color=theme.TEXT if on else theme.MUTED)
+            c["bar"].configure(fg_color=theme.ACCENT if on else "transparent")
+        if notify and title is not None:
+            self._command(title)
+
+
 class VerdictBanner(ctk.CTkFrame):
-    """Compact verdict banner: small dot + coloured label + muted detail."""
+    """Compact verdict banner: round dot + coloured eyebrow label + detail, with room on the
+    right for an action button (column 2)."""
 
     def __init__(self, master, app):
-        super().__init__(master, corner_radius=10, fg_color=theme.PANEL2)
+        super().__init__(master, corner_radius=12, fg_color=theme.PANEL2,
+                         border_width=1, border_color=theme.BORDER)
         self._app = app
         self.grid_columnconfigure(1, weight=1)
-        self.dot = ctk.CTkLabel(self, text="", width=20, height=20, corner_radius=10,
+        self.dot = ctk.CTkLabel(self, text="", width=26, height=26, corner_radius=13,
                                 fg_color=theme.DIM)
-        self.dot.grid(row=0, column=0, rowspan=2, padx=(16, 12), pady=12)
-        self.title = ctk.CTkLabel(self, text=t("DESK_NO_READING"), font=app.f_body,
+        self.dot.grid(row=0, column=0, rowspan=2, padx=(18, 14), pady=14)
+        self.title = ctk.CTkLabel(self, text=t("DESK_NO_READING").upper(), font=app.f_label,
                                   text_color=theme.MUTED, anchor="w")
         self.title.grid(row=0, column=1, sticky="sw", pady=(12, 0))
-        self.detail = ctk.CTkLabel(self, text="", font=app.f_small,
+        self.detail = ctk.CTkLabel(self, text="", font=app.f_body,
                                    text_color=theme.MUTED, anchor="w",
-                                   justify="left", wraplength=680)
+                                   justify="left", wraplength=640)
         self.detail.grid(row=1, column=1, sticky="nw", pady=(0, 12))
 
     def show(self, verdict, label, detail):
         col = theme.verdict_color(verdict)
-        self.configure(fg_color=theme.verdict_bg(verdict))
+        bg = theme.verdict_bg(verdict)
+        self.configure(fg_color=bg, border_color=_mix(col, bg, 0.55))
         self.dot.configure(fg_color=col)
-        self.title.configure(text=label, text_color=col)
-        self.detail.configure(text=detail, text_color=theme.TEXT)
+        self.title.configure(text=label.upper(), text_color=col)
+        self.detail.configure(text=detail.replace("\n", "  "), text_color=theme.TEXT)
+
+
+def _mix(h1: str, h2: str, f: float) -> str:
+    a = [int(h1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(h2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(a[i] + (b[i] - a[i]) * f) for i in range(3))

@@ -10,7 +10,8 @@ verdict-evolution strip and trends.
 
 from __future__ import annotations
 
-from . import db as dbmod, decode
+from ... import db as dbmod
+from . import decode
 from .models import Reading
 
 
@@ -44,12 +45,15 @@ def _reading(serial, model, cells, t_cell, t_board, capacity, cycles,
 
 
 def _ins(conn, r, read_at):
-    return dbmod.insert_reading(conn, r, fw_version="demo", read_at=read_at, is_demo=True)
+    from . import GAMME      # lazy: the package imports this module
+    return dbmod.insert_reading(conn, GAMME, r, fw_version="demo", read_at=read_at,
+                                is_demo=True)
 
 
 def seed(conn) -> int:
     """Insert the demo dataset. Returns the number of batteries created."""
-    if dbmod.has_demo(conn):
+    if conn.execute("SELECT 1 FROM readings WHERE is_demo = 1 AND gamme = 'LXT' LIMIT 1"
+                    ).fetchone():
         return 0
 
     # 1) Healthy daily pack ---------------------------------------------------
@@ -74,7 +78,7 @@ def seed(conn) -> int:
     sid = dbmod.create_repair_session(conn, B, b_before, "REPAIRABLE",
                                       started_at="2026-07-20T11:02:00", is_demo=True)
     dbmod.finish_repair_session(conn, sid, after_reading_id=b_after,
-                                override_used=True, unlocked_ok=True, held=False,
+                                unlocked_ok=True, held=False,
                                 notes="Re-locked ~10 s into charge.")
 
     # 3) Thermistor fault -----------------------------------------------------
@@ -95,7 +99,7 @@ def seed(conn) -> int:
     sid = dbmod.create_repair_session(conn, D, d_before, "REPAIRABLE",
                                       started_at="2026-08-01T09:33:00", is_demo=True)
     dbmod.finish_repair_session(conn, sid, after_reading_id=d_after,
-                                override_used=False, unlocked_ok=True, held=True,
+                                unlocked_ok=True, held=True,
                                 notes="False over-discharge lockout; held after charge.")
 
     # 5) Degrading pack: HEALTHY -> HEALTHY -> SUSPECT -> REAL_FAULT -----------

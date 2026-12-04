@@ -2,8 +2,8 @@
 
 Catalogs live in ``locales/<lang>.json``. EN/FR/DE/ES are GENERATED from the firmware
 STRTAB by ``tools/gen_locales.py`` (the firmware is the canonical source — see that
-script); JA/KO/ZH/ZH_TW/VI/PL/RU by ``tools/gen_locales_asia.py`` from the firmware's
-one-column tables plus ``tools/desk_strings_asia.py`` / ``_pl.py`` / ``_ru.py``. This module just loads them and resolves a key at call time:
+script); JA/KO/ZH/ZH_TW/VI/PL/RU by ``tools/gen_locales_asia.py`` from the firmware's one-column
+tables plus ``tools/desk_strings_asia.py`` / ``_pl.py`` / ``_ru.py``. This module just loads them and resolves a key at call time:
 
     from .. import i18n
     i18n.set_language("fr")

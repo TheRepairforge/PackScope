@@ -9,6 +9,95 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.0.0] - 2026-12-04
+
+First public release of the v2 line: one app for several battery brands, starting with
+**HiKOKI MultiVolt** batteries read through PocketOBI-BSL 1.0.0. Makita LXT works as in 1.x, with
+the device's own unlock gate. Mirrors PocketOBI 2.9.1 and PocketOBI-BSL 1.0.0.
+
+### Added
+- **Polish and Russian**, as in PackScope 1.x: the words shared with the PocketOBI screen come from
+  the firmware's Polish and Russian (PocketOBI 2.9.0); the app-only text is 1.2.0's Polish (a user's
+  draft, #2) and our own provisional translation for the HiKOKI and v2-only text and for all the
+  Russian. A review by a native speaker is wanted.
+- `tools/ui_shots.py`: renders every demo pack, page and screen through the real UI and saves
+  PNGs. The pytest suite does not cover `packscope.ui`; use this after UI changes.
+- **Multi-brand architecture.** A registry of *gammes* (battery families): each one reads,
+  judges and describes its own packs behind one interface (`core/gamme.py`), routed by the
+  gamme id the device declares in the bridge contract. Adding a brand no longer touches the
+  UI. See `docs/ARCHITECTURE.md`.
+- **HiKOKI MultiVolt (BSL) support** over PocketOBI-BSL's register bridge: two-bank cell view
+  (bank L per cell, bank H total only), four-state verdict with the action line and reset
+  confidence, error log by family, per-tool usage, identity. The Desk advises only; the
+  lockout reset is done on the device. Verdict, thresholds and error families mirror the
+  PocketOBI-BSL firmware.
+- HiKOKI demo history (four BSL36A18 packs: healthy, a false lockout reset on the device, the dead-cell bench pack, and a pack that degrades HEALTHY → SUSPECT → FAULT); demo data is seeded per gamme.
+- PocketOBI "PO" icon (battery + pulse) as the app logo in the sidebar and About.
+- HiKOKI lockout-reset client for the new bridge opcode `0x11` (`reset_lockout()`): sent once, never resent, with a per-call timeout; the device keeps it **disabled by default**. - **Reset button on the Repair screen** (HiKOKI): inactive unless the device answers that its reset is enabled (it is disabled by default); asks for confirmation, runs the reset once on the device, then re-reads the pack. Generic `Gamme.bridge_repair_offer / bridge_repair_run` hooks; `tools/ui_repair_check.py` is the end-to-end check.
+- Generic UI renderer for declarative gamme views; history family tabs come from the
+  installed gammes; brand accent follows the connected gamme.
+- **14.4 V LXT packs (BL14xx), read-only** (PocketOBI issue #28). A model starting with `BL14` is
+  read as 4 cells (they report a fifth cell at 0 V); cells, spread, pack window and verdict on
+  four; Proceed to unlock is never enabled and `protocol.unlock()` refuses; a charger lock reads
+  LOCKED. A silent model stays 5S. `Gamme.verdict_word()` takes an optional `model` so History
+  and the health card word a stored 14.4 V lock the same way. The LXT differential harness now
+  includes 14.4 V packs (model `BL1415N`, F0513 id `BL1430`). Mirrors PocketOBI firmware 2.5.1.
+- **HiKOKI: pack current and first trip.** Identity shows the live current, signed (negative =
+  discharge, raw units) and the lock bytes the pack recorded at its first fault event since the
+  last reset; Faults names that record in a muted "first trip" row, also after the live lock has
+  cleared. Display only, never the verdict. Mirrors PocketOBI-BSL 1.0.0.
+
+### Changed
+- **UI redesign (live read).** Underline tab bar (with a fault-count pill), compact verdict bar
+  with "Save reading" inside, cards instead of one split panel, metric tiles tinted by state,
+  larger fonts, wider cell bars. HiKOKI pages re-laid out: Usage (headline tiles, share bars,
+  tool-usage bars), Faults (active | log, severity chips), Identity (pack | big counters).
+  New optional view-model fields (`MetricGrid.big`, `Finding.badge`, `Page.badge`,
+  `KeyValues.bars`, `Table.bar_col`); two new strings `HK_SEV_CRITICAL` / `HK_SEV_WARNING`.
+  Minimum window size is now 1000x720.
+- Makita decode / verdict / protocol / demo modules moved under `packscope/gammes/makita/`
+  (no behaviour change). The bridge contract moved to `packscope/core/contract.py`.
+- `db.insert_reading(conn, gamme, reading, ...)` now takes the gamme (it flattens its own
+  reading). The schema is unchanged; existing databases open as before.
+- One About screen for every gamme (credits listed once, filled in as the project grows).
+- **Makita Repair wizard: the unlock gate is now the firmware's.** The "Override: unlock anyway"
+  checkbox is gone: a hardware fault always blocks the unlock, as on the device. "Proceed to
+  unlock" is enabled only when the frame has a decoded lock cause (N34 / CS0 / CS1 / CS2), not
+  on the failure-code nybble alone, and `protocol.unlock()` writes nothing when the fresh read
+  shows no lock cause. `db.finish_repair_session()` no longer takes `override_used`; the column
+  stays in `repair_sessions` (always 0) so existing databases and older versions keep working.
+  String `DESK_RPR_OVERRIDE` removed from the catalogs.
+- **HiKOKI: one temperature.** The pack reports one temperature, sent twice, not two sensors:
+  Summary, History and the health card show one value (stored rows keep `temp2_c` empty; older
+  rows still show both).
+- **Repair wizard, older (F0513) packs.** The unlock step now shows an amber caveat when the
+  pack was read through the F0513 cell path (`board_temp_valid` False) — the unlock is not
+  validated on this generation and the pack may read still locked. The Unlock button stays
+  available; `protocol.unlock()` still refuses a pure F0513. Mirrors PocketOBI firmware 2.5.1
+  (`display.cpp` `drawConfirmUnlock`), keyed on the same predicate, after bench evidence that
+  the frame write no-ops on an F0513-generation BMS (discussion #27).
+- **HiKOKI verdict: the error log is history.** A logged over-current, temperature, unbalance or
+  detect code no longer makes a pack that measures clean read SUSPECT: it reads HEALTHY with the
+  reason "No fault now; past events in the log". An unlocked 36 V pack whose banks are more than
+  0.06 V a cell apart (0.30 V over the banks) reads SUSPECT, "The two banks are out of balance".
+  Mirrors PocketOBI-BSL 1.0.0 (`verdict.cpp`); the demo history degrades through a bank gap.
+
+### Fixed
+- Makita packs read over the F0513 command set: a cell under 0.5 V is read again before it counts
+  (PocketOBI #36, lockstep with the firmware). One missed answer no longer gives a "resolder sense
+  wire" verdict; a cell that reads 0 V every time keeps its fault verdict, and the finding now
+  names that group instead of the lowest group above 0.1 V (PocketOBI #88).
+
+- **Bridge calls are serialised.** Each UI action runs on its own thread, so a second call (a
+  refresh during a long reset, say) could send its frame while the first was still waiting and
+  take its reply. `SerialBridge.transaction()` now holds a per-bridge lock for the whole round
+  trip, and `bridge.exclusive()` keeps a multi-frame sequence whole (the Makita unlock write
+  sequence and the TESTMODE extended read use it).
+- HiKOKI verdict: the "all cells healthy" test now uses the firmware's comparison
+  (`c < CELL_V_MIN` marks a cell unhealthy), so a NaN cell is judged the same on both sides.
+  Not reachable from real data (cells decode from integer mV); the differential test now
+  agrees on every vector.
+
 ## [1.3.0] - 2026-11-28
 
 ### Added

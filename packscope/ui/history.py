@@ -18,17 +18,15 @@ import customtkinter as ctk
 
 from .. import csvexport
 from .. import db as dbmod
-from .. import decode
-from .. import demo_history
 from .. import healthcard
 from .. import report
 from ..i18n import t
-from ..models import Verdict, is_14v_model
+from ..core import registry
+from ..core.verdict import Verdict, verdict_kind
 from ..units import fmt_temp, human_dt
-from ..verdict import verdict_key
 from . import theme
 from .components import (
-    Metric, SectionHeader, StatusBadge, VerdictStrip, divider, verdict_kind,
+    Metric, SectionHeader, StatusBadge, VerdictStrip, divider,
 )
 
 # Logical keys — STABLE, never translated (used by _metric_series / DB status).
@@ -90,7 +88,7 @@ def _metric_series(hist, metric):
             vals.append(round(max(cv) - min(cv), 2) if cv else 0.0)
         elif metric == "Temp spread":
             t1, t2 = r["temp1_c"], r["temp2_c"]
-            vals.append(round(abs((t2 or 0) - (t1 or 0)), 1) if t1 is not None else 0.0)
+            vals.append(round(abs(t2 - t1), 1) if t1 is not None and t2 is not None else 0.0)
         else:
             vals.append(r["cycle_count"] or 0)
     unit = {"Pack V": "V", "Cell spread": "V", "Temp spread": "°C", "Cycles": ""}[metric]
@@ -122,8 +120,11 @@ class HistoryFrame(ctk.CTkFrame):
         # --- filters ---
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew", padx=24, pady=(18, 8))
+        # Family tabs come from the installed gammes (label shown -> DB key filtered on).
+        self._family_keys = {"ALL": "ALL"}
+        self._family_keys.update({g.tab_label: g.key for g in registry.all_gammes()})
         self.family = ctk.CTkSegmentedButton(
-            top, values=["ALL", "LXT", "XGT", "CXT"], font=app.f_small,
+            top, values=list(self._family_keys), font=app.f_small,
             fg_color=theme.PANEL, selected_color=theme.ACCENT_DIM, text_color=theme.TEXT,
             unselected_color=theme.PANEL, command=lambda _=None: self.refresh())
         self.family.set("ALL")
@@ -148,8 +149,8 @@ class HistoryFrame(ctk.CTkFrame):
         # --- body: list | detail ---
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.grid(row=1, column=0, sticky="nsew", padx=24, pady=8)
-        body.grid_columnconfigure(0, weight=34, uniform="hist")
-        body.grid_columnconfigure(1, weight=66, uniform="hist")
+        body.grid_columnconfigure(0, weight=42, uniform="hist")
+        body.grid_columnconfigure(1, weight=58, uniform="hist")
         body.grid_rowconfigure(0, weight=1)
 
         self.list = ctk.CTkScrollableFrame(body, fg_color=theme.PANEL, corner_radius=12,
@@ -184,13 +185,14 @@ class HistoryFrame(ctk.CTkFrame):
         if dbmod.has_demo(self.app.conn):
             dbmod.clear_demo(self.app.conn)
         else:
-            demo_history.seed(self.app.conn)
+            for g in registry.all_gammes():
+                g.seed_demo_history(self.app.conn)
         self.refresh()
 
     def refresh(self):
         self.demo_btn.configure(text=t("DESK_HIST_CLEAR_DEMO") if dbmod.has_demo(self.app.conn)
                                 else t("DESK_HIST_LOAD_DEMO"))
-        rows = dbmod.list_batteries(self.app.conn, family=self.family.get(),
+        rows = dbmod.list_batteries(self.app.conn, family=self._family_keys.get(self.family.get(), "ALL"),
                                     search=self.search.get(),
                                     status=self._status_filter.get(self.status_f.get()))
         for w in self.list.winfo_children():
@@ -216,7 +218,7 @@ class HistoryFrame(ctk.CTkFrame):
         ctk.CTkLabel(card, text=row["serial_no"], font=self.app.f_mono,
                      text_color=theme.MUTED, anchor="w").grid(
             row=1, column=0, sticky="w", padx=12, pady=(0, 9))
-        StatusBadge(card, self.app, t(verdict_key(v, is_14v_model(row["model"]))), verdict_kind(v)).grid(
+        StatusBadge(card, self.app, self._word(row, v), verdict_kind(v)).grid(
             row=0, column=1, rowspan=2, padx=(0, 10))
         for wdg in card.winfo_children() + [card]:
             wdg.bind("<Button-1>", lambda e, s=row["serial_no"]: self._select(s))
@@ -230,6 +232,14 @@ class HistoryFrame(ctk.CTkFrame):
         self._clear_detail()
         ctk.CTkLabel(self.detail, text=t("DESK_HIST_SELECT_BATTERY"), font=self.app.f_model,
                      text_color=theme.MUTED).grid(row=0, column=0, padx=18, pady=18, sticky="w")
+
+    @staticmethod
+    def _gamme_of(row):
+        """The gamme a stored row belongs to (rows from before the registry default to LXT)."""
+        return registry.by_key(row["gamme"]) or registry.by_id(1)
+
+    def _word(self, row, v):
+        return self._gamme_of(row).verdict_word(v, row["model"] or "")
 
     def _select(self, serial):
         self.selected_serial = serial
@@ -254,7 +264,7 @@ class HistoryFrame(ctk.CTkFrame):
         title = (bat["alias"] if bat and bat["alias"] else latest["model"]) or "?"
         ctk.CTkLabel(head, text=title, font=self.app.f_model,
                      text_color=theme.TEXT).grid(row=0, column=0, sticky="w")
-        StatusBadge(head, self.app, t(verdict_key(v, is_14v_model(latest["model"]))), verdict_kind(v)).grid(
+        StatusBadge(head, self.app, self._word(latest, v), verdict_kind(v)).grid(
             row=0, column=1, sticky="e")
         ctk.CTkLabel(d, text=f"{latest['model']} · S/N {self.selected_serial}",
                      font=self.app.f_mono, text_color=theme.MUTED).grid(
@@ -292,8 +302,8 @@ class HistoryFrame(ctk.CTkFrame):
         for c in range(3):
             stats.grid_columnconfigure(c, weight=1, uniform="s")
         n_rep = len(dbmod.get_repair_sessions(self.app.conn, self.selected_serial))
-        cap = latest["capacity_ah"] or 0.0
-        cells = [(t("S_CAPACITY"), f"{cap:.1f} Ah"), (t("DESK_HIST_READINGS"), str(len(hist))),
+        cap = latest["capacity_ah"]
+        cells = [(t("S_CAPACITY"), (f"{cap:.1f} Ah" if cap else "—")), (t("DESK_HIST_READINGS"), str(len(hist))),
                  (t("DESK_HIST_REPAIRS"), str(n_rep)), (t("DESK_HIST_FIRST_SEEN"), hist[0]["read_at"][:10]),
                  (t("DESK_HIST_LAST_SEEN"), latest["read_at"][:10]),
                  (t("DESK_CYCLES"), str(latest["cycle_count"] or 0))]
@@ -367,7 +377,7 @@ class HistoryFrame(ctk.CTkFrame):
         ctk.CTkLabel(row, text=f"{(rd['pack_voltage_mv'] or 0)/1000:.2f} V",
                      font=self.app.f_small, text_color=theme.TEXT, width=70,
                      anchor="w").grid(row=0, column=1, sticky="w", padx=8)
-        StatusBadge(row, self.app, t(verdict_key(v, is_14v_model(rd["model"]))), verdict_kind(v)).grid(
+        StatusBadge(row, self.app, self._word(rd, v), verdict_kind(v)).grid(
             row=0, column=3, sticky="e")
         for wdg in row.winfo_children() + [row]:
             wdg.bind("<Button-1>", lambda e, rid=rd["id"]: self._open_reading(rid))
@@ -445,33 +455,21 @@ class HistoryFrame(ctk.CTkFrame):
             cells = json.loads(rd["cell_voltages_mv"] or "[]")
         except (json.JSONDecodeError, TypeError):
             cells = []
-        try:
-            rc = json.loads(rd["gamme_data_json"] or "{}")
-        except (json.JSONDecodeError, TypeError):
-            rc = {}
+        gamme = self._gamme_of(rd)
         lines = [
             f"Model        {rd['model']}",
             f"S/N          {rd['serial_no']}",
+            f"Gamme        {gamme.display_name}",
             f"Read at      {human_dt(rd['read_at'])}",
             f"Verdict      {rd['verdict']}",
             f"Detail       {rd['verdict_detail']}",
             "",
             f"Pack         {(rd['pack_voltage_mv'] or 0)/1000:.2f} V",
             f"Cells (mV)   {cells}",
-            f"Temp cell    {rd['temp1_c']} °C  (fault={rd['temp1_fault']})"
-            if rd['temp1_c'] is not None else "Temp cell    —",
-            f"Temp board   {rd['temp2_c']} °C  (fault={rd['temp2_fault']})"
-            if rd['temp2_c'] is not None else "Temp board   —",
-            f"Capacity     {rd['capacity_ah']} Ah",
+            f"Capacity     {str(rd['capacity_ah']) + ' Ah' if rd['capacity_ah'] is not None else '—'}",
             f"Cycles       {rd['cycle_count']}",
-            f"Locked       {rd['locked']}   ChargerLock {rd['charger_locked']}",
-            f"Fault 58D/309 {rc.get('fault_marker_58d')} / {rc.get('fault_marker_309')}",
-            f"Over-disch   {rc.get('od_event_count') if rc.get('ext_valid') else '—'} evt"
-            f"   threshold {rc.get('overdischarge_pct')}%",
-            f"Over-load    {rc.get('ol_event_count') if rc.get('ext_valid') else '—'} evt"
-            f"   threshold {rc.get('overload_pct')}%",
-            f"SOC raw      {rc.get('soc_raw')}   (ext_valid={rc.get('ext_valid')})",
-            f"Produced     {rd['production_date']}   Assembled {rd['assembly_date']}",
+            *gamme.detail_lines(rd),
+            f"Produced     {rd['production_date']}",
             f"FW           {rd['fw_version']}",
             f"Note         {rd['user_note']}",
             "",
@@ -521,7 +519,9 @@ class HistoryFrame(ctk.CTkFrame):
             for w in content.winfo_children():
                 w.destroy()
             ra, rb = hist[labels.index(sel_a.get())], hist[labels.index(sel_b.get())]
-            ma, mb = self._row_metrics(ra), self._row_metrics(rb)
+            gm = self._gamme_of(rb)
+            unit = self.app.settings.temp_unit
+            ma, mb = gm.row_metrics(ra, unit), gm.row_metrics(rb, unit)
             ctk.CTkLabel(content, text="", font=self.app.f_small).grid(row=0, column=0)
             ctk.CTkLabel(content, text="A", font=self.app.f_small,
                          text_color=theme.MUTED).grid(row=0, column=1, sticky="w")
@@ -536,54 +536,14 @@ class HistoryFrame(ctk.CTkFrame):
                              text_color=col).grid(row=i, column=1, sticky="w")
                 ctk.CTkLabel(content, text=mb[k], font=self.app.f_small,
                              text_color=col).grid(row=i, column=2, sticky="w")
-            # frame diff
-            fa, fb = self._msg_bytes(ra), self._msg_bytes(rb)
             diffbox.configure(state="normal")
             diffbox.delete("1.0", "end")
-            diffbox.insert("end", "FRAME DIFF (static 32-byte message)\n\n")
-            if len(fa) >= 32 and len(fb) >= 32:
-                diffs = decode.frame_diff(fa, fb)
-                if not diffs:
-                    diffbox.insert("end", "Frames identical.\n")
-                for n, byte, old, new, lab in diffs:
-                    diffbox.insert("end",
-                                   f"nybble {n:>2} (byte {byte:>2})  {old:X} -> {new:X}"
-                                   f"   {lab}\n")
-            else:
-                diffbox.insert("end", "No raw frame stored for one of these readings.\n")
+            diffbox.insert("end", gm.compare_extra(ra, rb))
             diffbox.configure(state="disabled")
 
         sel_a.configure(command=render)
         sel_b.configure(command=render)
         render()
-
-    def _row_metrics(self, r):
-        try:
-            cv = [c / 1000.0 for c in json.loads(r["cell_voltages_mv"] or "[]") if c]
-        except (json.JSONDecodeError, TypeError):
-            cv = []
-        spread = (max(cv) - min(cv)) if cv else 0.0
-        t1, t2 = r["temp1_c"], r["temp2_c"]
-        unit = self.app.settings.temp_unit
-        temp = (f"{fmt_temp(t1, unit)} / {fmt_temp(t2, unit)}"
-                if t1 is not None and t2 is not None else "—")
-        yes, no = t("S_YES"), t("DESK_HIST_NO")
-        return {
-            t("DESK_HIST_ROW_VERDICT"): (r["verdict"] or "").replace("_", " "),
-            t("DESK_HIST_ROW_PACKV"): f"{(r['pack_voltage_mv'] or 0) / 1000:.2f} V",
-            t("DESK_HIST_ROW_CELLSPREAD"): f"{spread:.2f} V",
-            t("DESK_HIST_ROW_TEMP"): temp,
-            t("DESK_HIST_ROW_LOCKED"): yes if r["locked"] else no,
-            t("DESK_HIST_ROW_CHGLOCK"): yes if r["charger_locked"] else no,
-        }
-
-    @staticmethod
-    def _msg_bytes(r):
-        try:
-            raw = json.loads(r["raw_frame_hex"] or "{}")
-            return bytes.fromhex(raw.get("msg", ""))
-        except (json.JSONDecodeError, TypeError, ValueError):
-            return b""
 
     def _export_health_card(self):
         if not self.selected_serial:

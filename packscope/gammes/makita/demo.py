@@ -8,7 +8,7 @@ charger-locked BL1850B (repairable, re-locks on charge).
 from __future__ import annotations
 
 from . import decode, protocol
-from .bridge import FakeBridge
+from ...bridge import FakeBridge
 
 
 def _le(v: int) -> bytes:

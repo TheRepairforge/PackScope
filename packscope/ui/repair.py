@@ -11,10 +11,11 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from .. import db as dbmod
-from .. import protocol
+from ..gammes.makita import protocol
 from ..i18n import t
-from ..models import HwFault, Verdict
-from ..verdict import compute_verdict, diagnose, verdict_key
+from ..gammes.makita.models import HwFault
+from ..core.verdict import Verdict
+from ..gammes.makita.verdict import compute_verdict, diagnose, verdict_key
 from . import theme
 from .components import StatusBadge, StepIndicator
 
@@ -26,6 +27,12 @@ def _find_color(key):
 
 def _card(master):
     return ctk.CTkFrame(master, fg_color=theme.PANEL, corner_radius=12)
+
+
+def proceed_allowed(hw_fault: bool, has_lock_causes: bool) -> bool:
+    """Unlock gate, mirroring the firmware REPAIR_DIAG step (D49): never with a
+    hardware fault, and only when the frame has decoded lock causes. No override."""
+    return not hw_fault and has_lock_causes
 
 
 class RepairFrame(ctk.CTkFrame):
@@ -121,7 +128,7 @@ class RepairFrame(ctk.CTkFrame):
                 return
             self.before = r
             self.verdict_before = compute_verdict(r)
-            self.before_id = dbmod.insert_reading(self.app.conn, r,
+            self.before_id = dbmod.insert_reading(self.app.conn, self.app.gamme, r,
                                                   fw_version=self.app.fw_version)
             self.session_id = dbmod.create_repair_session(
                 self.app.conn, r.serial_no, self.before_id, self.verdict_before.value)
@@ -211,29 +218,20 @@ class RepairFrame(ctk.CTkFrame):
                          text_color=theme.MUTED, justify="left", wraplength=720).grid(
                 row=6, column=0, columnspan=2, sticky="w", padx=16, pady=(6, 0))
 
-        # gate: a hardware fault must be fixed first (feasibility-first). A soft
-        # SUSPECT (latched / spread) does NOT block. No lock at all -> nothing to do.
+        # gate, the same rule as the firmware Repair wizard (D49): a hardware fault
+        # must be fixed first (feasibility-first, no override), and Proceed needs
+        # decoded lock causes (lockCauses != 0), not the failure-code nybble alone.
+        # A soft SUSPECT (latched / spread) does NOT block.
         self._gate_hw = d["hw_fault"] != HwFault.NONE
-        self._gate_has_lock = bool(d["charger_lock"]) or r.locked
-        self._gate_ro = r.read_only            # 14.4 V: no write at all, no override (#28)
-        self.override_var = ctk.BooleanVar(value=False)
+        # A 14.4 V pack is read-only (#28): no lock to proceed with, whatever it reports.
+        self._gate_has_lock = d["lock_causes"] != 0 and not r.read_only
         row = 7
-        if self._gate_ro:
+        if self._gate_hw or not self._gate_has_lock:
+            hint_col = (theme.AMBER if r.read_only else
+                        theme.RED if self._gate_hw else theme.MUTED)
             ctk.CTkLabel(content, text=d["gate_hint"], font=self.app.f_small,
-                         text_color=theme.AMBER).grid(row=row, column=0, columnspan=2,
-                                                      sticky="w", padx=16, pady=(8, 4))
-            row += 1
-        elif self._gate_hw:
-            ctk.CTkCheckBox(content, text=t("DESK_RPR_OVERRIDE"),
-                            variable=self.override_var, font=self.app.f_small,
-                            command=self._refresh_next, fg_color=theme.RED,
-                            hover_color=theme.RED).grid(row=row, column=0, columnspan=2,
-                                                        sticky="w", padx=16, pady=(8, 4))
-            row += 1
-        elif not self._gate_has_lock:
-            ctk.CTkLabel(content, text=d["gate_hint"], font=self.app.f_small,
-                         text_color=theme.MUTED).grid(row=row, column=0, columnspan=2,
-                                                      sticky="w", padx=16, pady=(8, 4))
+                         text_color=hint_col).grid(
+                row=row, column=0, columnspan=2, sticky="w", padx=16, pady=(8, 4))
             row += 1
 
         self.next_btn = ctk.CTkButton(
@@ -248,12 +246,7 @@ class RepairFrame(ctk.CTkFrame):
         self._refresh_next()
 
     def _refresh_next(self):
-        if self._gate_ro:
-            allow = False
-        elif self._gate_hw:
-            allow = self.override_var.get()
-        else:
-            allow = self._gate_has_lock
+        allow = proceed_allowed(self._gate_hw, self._gate_has_lock)
         self.next_btn.configure(state="normal" if allow else "disabled")
 
     def _to_unlock(self):
@@ -269,12 +262,13 @@ class RepairFrame(ctk.CTkFrame):
                      text_color=theme.MUTED, text=t("DESK_RPR_S3_DESC")).grid(
             row=1, column=0, sticky="w", padx=16, pady=(0, 8))
         row = 2
-        # Mirror the firmware 2.5.1 caveat (display.cpp drawConfirmUnlock, !bat.boardTempValid):
-        # on a pack read through the F0513 cell path (board_temp_valid False — the old
-        # generation that answers the static frame but is silent on the D7 live read) the frame
-        # write was seen not to take on the bench. Keep the button available (warn, do not
-        # block); protocol.unlock() still refuses a PURE F0513 (is_f0513), this only flags the
-        # hybrid so the screen does not imply a write that holds.
+        # Mirror the firmware 2.5.1 caveat (display.cpp drawConfirmUnlock): on a pack read
+        # through the F0513 cell path (board_temp_valid False — the old generation that
+        # answers the static frame but is silent on the D7 live read) the frame write was
+        # shown to no-op on the bench (SESSION_LOG 2026-10-21, discussion #27). Keep the
+        # button available (JP: warn, do not block); protocol.unlock() still refuses a PURE
+        # F0513 (is_f0513), this only flags the hybrid so the screen does not imply a write
+        # that holds.
         if self.before is not None and not self.before.board_temp_valid:
             ctk.CTkLabel(self.content, justify="left", wraplength=720, font=self.app.f_small,
                          text_color=theme.AMBER, text=t("DESK_RPR_F0513_UNVALIDATED")).grid(
@@ -371,13 +365,12 @@ class RepairFrame(ctk.CTkFrame):
                                                 padx=16, pady=(0, 14))
 
     def _save(self):
-        after_id = dbmod.insert_reading(self.app.conn, self.after,
+        after_id = dbmod.insert_reading(self.app.conn, self.app.gamme, self.after,
                                         fw_version=self.app.fw_version,
                                         wizard_session_id=self.session_id)
-        override = bool(getattr(self, "_gate_hw", False)) and self.override_var.get()
         dbmod.finish_repair_session(
             self.app.conn, self.session_id, after_reading_id=after_id,
-            override_used=override, unlocked_ok=self._unlocked_ok,
+            unlocked_ok=self._unlocked_ok,
             held=self._held_map.get(self.held_var.get()), notes=self.note_entry.get())
         self.status.configure(text=t("DESK_RPR_SAVED"), text_color=theme.GREEN)
         self._reset()

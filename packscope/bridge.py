@@ -16,8 +16,10 @@ with two implementations:
 
 from __future__ import annotations
 
+import threading
 import time
-from typing import Dict, List, Optional, Protocol
+from contextlib import nullcontext
+from typing import ContextManager, Dict, List, Optional, Protocol
 
 
 class BridgeError(Exception):
@@ -27,14 +29,31 @@ class BridgeError(Exception):
 class BridgeClient(Protocol):
     """A transport that runs one ArduinoOBI command frame and returns its
     payload. Implementations must validate the echoed command byte and return
-    exactly ``rsp_len`` payload bytes (the count the firmware echoes back). A command that
-    WRITES must be sent with ``retries=0``: a resend after a timeout could apply the write twice."""
+    exactly ``rsp_len`` payload bytes (the count the firmware echoes back). ``timeout``
+    (seconds) overrides the per-read timeout for this one transaction — for a command the device
+    takes seconds to answer. A command that WRITES must be sent with ``retries=0``: a resend after
+    a timeout could apply the write twice.
 
-    def transaction(self, frame: bytes, retries: int = 0) -> bytes:
+    The UI runs each bridge call on its own worker thread, so ``transaction`` must be
+    serialised: a second thread's frame must never go out while a first is still waiting for
+    its reply (it would steal that reply, e.g. during a long reset round trip). Implementations
+    hold ``self.lock`` (a ``threading.RLock``) for the whole round trip; a multi-frame sequence
+    that must not be split takes the same lock through ``exclusive()``."""
+
+    def transaction(self, frame: bytes, retries: int = 0,
+                    timeout: Optional[float] = None) -> bytes:
         ...
 
     def close(self) -> None:
         ...
+
+
+def exclusive(bridge: BridgeClient) -> ContextManager:
+    """Hold the bridge for a multi-frame sequence (e.g. arm -> write -> store) so no other
+    thread's frame lands in the middle. Re-entrant: ``transaction`` takes the same lock.
+    A bridge without a ``lock`` attribute (a test double) gets a no-op context."""
+    lock = getattr(bridge, "lock", None)
+    return lock if lock is not None else nullcontext()
 
 
 def _validate_frame(frame: bytes) -> None:
@@ -63,7 +82,7 @@ class SerialBridge:
                 "pyserial is required for a real serial connection "
                 "(pip install pyserial)"
             ) from exc
-        import time
+        self.lock = threading.RLock()     # one round trip at a time (see BridgeClient)
         self._serial_mod = serial
         self.port = port
         self.baudrate = baudrate
@@ -100,33 +119,41 @@ class SerialBridge:
             )
         return buf
 
-    def transaction(self, frame: bytes, retries: int = 2) -> bytes:
+    def transaction(self, frame: bytes, retries: int = 2,
+                    timeout: Optional[float] = None) -> bytes:
         _validate_frame(frame)
-        expected_cmd = frame[3]
-        last: Optional[BridgeError] = None
-        for attempt in range(retries + 1):
+        with self.lock:
+            expected_cmd = frame[3]
+            last: Optional[BridgeError] = None
+            prev_timeout = self._ser.timeout
+            if timeout is not None:
+                self._ser.timeout = timeout
             try:
-                self._ser.reset_input_buffer()
-                self._ser.write(frame)
-                self._ser.flush()
-                cmd_echo = self._read_exact(1)[0]
-                if cmd_echo != expected_cmd:
-                    raise BridgeError(
-                        f"cmd echo mismatch: sent 0x{expected_cmd:02X}, "
-                        f"got 0x{cmd_echo:02X}")
-                rsp_len = self._read_exact(1)[0]
-                return self._read_exact(rsp_len)
-            except BridgeError as exc:
-                last = exc
-                # Resync: let the firmware's per-byte read timeouts drain any
-                # half-parsed frame, then flush our side before retrying.
-                if attempt < retries:
-                    time.sleep(0.15)
+                for attempt in range(retries + 1):
                     try:
                         self._ser.reset_input_buffer()
-                    except Exception:  # pragma: no cover
-                        pass
-        raise last  # type: ignore[misc]
+                        self._ser.write(frame)
+                        self._ser.flush()
+                        cmd_echo = self._read_exact(1)[0]
+                        if cmd_echo != expected_cmd:
+                            raise BridgeError(
+                                f"cmd echo mismatch: sent 0x{expected_cmd:02X}, "
+                                f"got 0x{cmd_echo:02X}")
+                        rsp_len = self._read_exact(1)[0]
+                        return self._read_exact(rsp_len)
+                    except BridgeError as exc:
+                        last = exc
+                        # Resync: let the firmware's per-byte read timeouts drain any
+                        # half-parsed frame, then flush our side before retrying.
+                        if attempt < retries:
+                            time.sleep(0.15)
+                            try:
+                                self._ser.reset_input_buffer()
+                            except Exception:  # pragma: no cover
+                                pass
+                raise last  # type: ignore[misc]
+            finally:
+                self._ser.timeout = prev_timeout
 
     def close(self) -> None:
         try:
@@ -153,6 +180,7 @@ class FakeBridge:
         self._responses: Dict[bytes, bytes] = dict(responses or {})
         self.default_ff = default_ff
         self.sent: List[bytes] = []
+        self.lock = threading.RLock()     # same contract as SerialBridge
 
     @staticmethod
     def _key(frame: bytes) -> bytes:
@@ -163,15 +191,17 @@ class FakeBridge:
         self._responses[self._key(frame)] = bytes(payload)
         return self
 
-    def transaction(self, frame: bytes, retries: int = 0) -> bytes:
+    def transaction(self, frame: bytes, retries: int = 0,
+                    timeout: Optional[float] = None) -> bytes:
         _validate_frame(frame)
-        self.sent.append(bytes(frame))
-        key = self._key(frame)
-        if key in self._responses:
-            return self._responses[key]
-        if self.default_ff:
-            return b"\xff" * frame[2]   # rsp_len bytes of 0xFF = no answer
-        raise BridgeError(f"FakeBridge: no canned response for {frame.hex()}")
+        with self.lock:
+            self.sent.append(bytes(frame))
+            key = self._key(frame)
+            if key in self._responses:
+                return self._responses[key]
+            if self.default_ff:
+                return b"\xff" * frame[2]   # rsp_len bytes of 0xFF = no answer
+            raise BridgeError(f"FakeBridge: no canned response for {frame.hex()}")
 
     def close(self) -> None:
         pass

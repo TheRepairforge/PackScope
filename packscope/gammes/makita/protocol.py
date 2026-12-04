@@ -1,7 +1,7 @@
 """Makita LXT protocol transactions over a PocketOBI bridge.
 
 Command bytes are taken verbatim from PocketOBI.ino (which took them from
-makita_lxt.py). Each command is the ArduinoOBI frame
+makita_lxt.py, upstream OBI tag v0.2.3). Each command is the ArduinoOBI frame
 ``[0x01, len, rsp_len, cmd, data...]``; the bridge returns ``rsp_len`` payload
 bytes, which we hand to ``decode``.
 
@@ -18,26 +18,14 @@ from __future__ import annotations
 from typing import NamedTuple, Optional, Tuple
 
 from . import decode
-from .bridge import BridgeClient, BridgeError
-from .models import Reading
+from ...bridge import BridgeClient, BridgeError, exclusive
+from ...core.contract import (CONTRACT_CMD, EXPECTED_PROTOCOL, GAMME_LXT, GAMME_M18,  # noqa: F401
+                              GAMME_NAMES, GAMME_XGT, VERSION_CMD, Contract, read_contract,
+                              read_protocol_version, read_version)
+from .models import CELL_V_SENSE, Reading
 
 # --- Command frames (ino: the `const uint8_t *_CMD[]` block) ----------------
-VERSION_CMD = bytes([0x01, 0x00, 0x03, 0x01])              # interface/fw version
-CONTRACT_CMD = bytes([0x01, 0x00, 0x03, 0x02])             # Desk<->fw contract (3 bytes)
 
-# Compatibility-contract version this Desk build was written against. Must match
-# PROTOCOL_VERSION in PocketOBI.ino. Bump BOTH together, and ONLY when the coupling
-# actually changes (a bridge command, a decode offset, or a mirrored verdict rule) —
-# NOT on cosmetic firmware version bumps. A firmware that reports a different value
-# (or none: an old firmware predating opcode 0x02) means verdicts may diverge.
-# The 0x02 response is [protocol_version, gamme, cell_count]; byte 0 is still the version,
-# so this check is unchanged for older 1-byte firmware.
-EXPECTED_PROTOCOL = 2
-
-# Gamme/family ids reported by the device in the contract (must match GAMME_* in
-# PocketOBI.ino). Used to route decoding by what the device says, not the model string.
-GAMME_LXT, GAMME_XGT, GAMME_M18 = 1, 2, 3
-GAMME_NAMES = {GAMME_LXT: "LXT", GAMME_XGT: "XGT", GAMME_M18: "M18"}
 MODEL_CMD = bytes([0x01, 0x02, 0x10, 0xCC, 0xDC, 0x0C])
 READ_DATA_CMD = bytes([0x01, 0x04, 0x1D, 0xCC, 0xD7, 0x00, 0x00, 0xFF])
 READ_MSG_CMD = bytes([0x01, 0x02, 0x28, 0x33, 0xAA, 0x00])
@@ -57,6 +45,25 @@ F0513_VCELL_CMDS = [
     bytes([0x01, 0x01, 0x02, 0xCC, 0x35]),
 ]
 F0513_TEMP_CMD = bytes([0x01, 0x01, 0x02, 0xCC, 0x52])
+# How many times a cell under CELL_V_SENSE is read again before it counts (#86, firmware lockstep).
+F0513_ZERO_REREADS = 2
+
+
+def _read_f0513_cells(bridge: BridgeClient) -> list:
+    """The five F0513 cell reads, raw mV. A cell under CELL_V_SENSE is read again (#86): a BL1830
+    once answered 00 00 for C1 and C2 on one read in ~20, which gave a sense-wire verdict. A broken
+    sense wire reads 0 V every time and survives; a missed answer does not. All cells at 0 V is a
+    failed read anyway: no re-reads then (firmware readF0513Cells)."""
+    cells = [decode.le16(bridge.transaction(c), 0) for c in F0513_VCELL_CMDS]
+    if any(v / 1000.0 >= CELL_V_SENSE for v in cells):
+        for i, cmd in enumerate(F0513_VCELL_CMDS):
+            for _ in range(F0513_ZERO_REREADS):
+                if cells[i] / 1000.0 >= CELL_V_SENSE:
+                    break
+                resp = bridge.transaction(cmd)
+                if len(resp) >= 2 and not decode.is_all_ff(resp[:2]):
+                    cells[i] = decode.le16(resp, 0)
+    return cells
 
 
 def _d4_read(addr: int, count: int) -> bytes:
@@ -71,54 +78,6 @@ def _d6_read_byte(addr: int) -> bytes:
     """A D6 addressed single-byte read: CC D6 <lo> <hi> 01."""
     return bytes([0x01, 0x04, 0x02, 0xCC, 0xD6,
                   addr & 0xFF, (addr >> 8) & 0xFF, 0x01])
-
-
-def read_version(bridge: BridgeClient) -> Tuple[int, int, int]:
-    """Query the bridge's interface/firmware version (3 bytes)."""
-    p = bridge.transaction(VERSION_CMD)
-    if len(p) < 3:
-        raise BridgeError(f"short version response: {p.hex()}")
-    return p[0], p[1], p[2]
-
-
-class Contract(NamedTuple):
-    """The device's compatibility contract (bridge opcode 0x02). Any field is
-    ``None`` when the firmware is too old to report it (see :func:`read_contract`)."""
-    protocol: Optional[int]     # contract version — checked against EXPECTED_PROTOCOL
-    gamme: Optional[int]        # family id (GAMME_*) — for decoder routing
-    cell_count: Optional[int]   # active family cell count reported by the device
-
-    @property
-    def gamme_name(self) -> str:
-        return GAMME_NAMES.get(self.gamme, "?")
-
-
-def read_contract(bridge: BridgeClient) -> Contract:
-    """Query the firmware's compatibility contract (see CONTRACT_CMD).
-
-    Returns a :class:`Contract`. Every field is ``None`` for a "legacy" firmware
-    that predates opcode 0x02: such a firmware drops 0x02 into serviceBridge's
-    default branch — it echoes the requested rsp_len but sends NO payload, so the
-    read times out -> BridgeError. A firmware that predates the 3-byte contract
-    (v1) answers with just the version byte, so ``gamme`` / ``cell_count`` come back
-    ``None`` while ``protocol`` is still read. This probe never raises: a mismatch is
-    a non-blocking warning, never a hard failure (the transport is a stable drop-in
-    ArduinoOBI regardless of version).
-    """
-    try:
-        p = bridge.transaction(CONTRACT_CMD, retries=0)
-    except BridgeError:
-        return Contract(None, None, None)
-    return Contract(
-        p[0] if len(p) >= 1 else None,
-        p[1] if len(p) >= 2 else None,
-        p[2] if len(p) >= 3 else None,
-    )
-
-
-def read_protocol_version(bridge: BridgeClient) -> int | None:
-    """Contract version only (byte 0). Thin wrapper over :func:`read_contract`."""
-    return read_contract(bridge).protocol
 
 
 def _read_extended(bridge: BridgeClient, r: Reading) -> None:
@@ -140,14 +99,15 @@ def _read_extended(bridge: BridgeClient, r: Reading) -> None:
     if r.is_f0513:
         return
     try:
-        bridge.transaction(TESTMODE_CMD)
-        rf_a  = bridge.transaction(_d6_read_byte(0x58D))
-        rf_b  = bridge.transaction(_d6_read_byte(0x309))
-        r_asm = [bridge.transaction(_d4_read(a, 1)) for a in (0x000, 0x001, 0x002)]
-        r_soc = bridge.transaction(_d4_read(0x150, 2))
-        r_od  = bridge.transaction(_d4_read(0x0BA, 1))
-        r_ol  = bridge.transaction(_d4_read(0x08D, 7))
-        bridge.transaction(TESTMODE_EXIT_CMD)
+        with exclusive(bridge):        # TESTMODE .. exit as one block, no frame from another thread
+            bridge.transaction(TESTMODE_CMD)
+            rf_a  = bridge.transaction(_d6_read_byte(0x58D))
+            rf_b  = bridge.transaction(_d6_read_byte(0x309))
+            r_asm = [bridge.transaction(_d4_read(a, 1)) for a in (0x000, 0x001, 0x002)]
+            r_soc = bridge.transaction(_d4_read(0x150, 2))
+            r_od  = bridge.transaction(_d4_read(0x0BA, 1))
+            r_ol  = bridge.transaction(_d4_read(0x08D, 7))
+            bridge.transaction(TESTMODE_EXIT_CMD)
     except (BridgeError, IndexError):
         return  # extended is optional; leave ext_valid False
 
@@ -197,17 +157,24 @@ def unlock(bridge: BridgeClient) -> Reading:
         raise BridgeError("no standard pack to unlock")
     if r.read_only:   # 14.4 V (4S): unlock not validated, never written to (#28)
         raise BridgeError("14.4 V pack: read-only, no unlock")
+    # Same second gate as the firmware CONFIRM_UNLOCK step (D49): no decoded lock
+    # cause on the fresh read -> nothing to repair, nothing is written.
+    if decode.lock_causes(r.msg) == 0:
+        raise BridgeError("no lock cause on the pack: nothing to unlock")
 
     repaired = decode.build_repaired_frame(r.msg)
     # Writes go out once (retries=0, the BridgeClient contract): a resend after a lost
     # echo could apply a write twice, or re-send the frame after the arm was consumed.
-    bridge.transaction(ARM_CMD, retries=0)                  # arm the charger-write
-    bridge.transaction(_frame_write_cmd(repaired), retries=0)
-    bridge.transaction(STORE_CMD, retries=0)                # store / commit
-    # Full error reset (TESTMODE -> RESET_ERROR -> TESTMODE exit).
-    bridge.transaction(TESTMODE_CMD, retries=0)
-    bridge.transaction(RESET_ERROR_CMD, retries=0)
-    bridge.transaction(TESTMODE_EXIT_CMD, retries=0)
+    # The whole write sequence holds the bridge: a frame from another thread between the arm
+    # and the store could consume the arm or land inside TESTMODE.
+    with exclusive(bridge):
+        bridge.transaction(ARM_CMD, retries=0)                  # arm the charger-write
+        bridge.transaction(_frame_write_cmd(repaired), retries=0)
+        bridge.transaction(STORE_CMD, retries=0)                # store / commit
+        # Full error reset (TESTMODE -> RESET_ERROR -> TESTMODE exit).
+        bridge.transaction(TESTMODE_CMD, retries=0)
+        bridge.transaction(RESET_ERROR_CMD, retries=0)
+        bridge.transaction(TESTMODE_EXIT_CMD, retries=0)
 
     return read_all(bridge, extended=True)      # verify
 
@@ -240,7 +207,9 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
     # Identify by the 0x33 frame, NOT the ASCII model (ino: readStaticInfo): some
     # old packs answer READ_MSG + live perfectly but return all-FF to MODEL. A valid
     # 0x33 frame ⇒ standard pack; fall to F0513 ONLY when READ_MSG itself is silent.
-    if len(msg_resp) >= 40 and not decode.is_all_ff(msg_resp[:40]):
+    # "No frame" is judged on the 32 message bytes only, like the firmware: a ROM ID that
+    # answers over an all-FF frame is not a standard pack (it decoded as locked).
+    if len(msg_resp) >= 40 and not decode.is_all_ff(msg_resp[8:40]):
         # --- Standard pack ---
         rom_id, msg = msg_resp[:8], msg_resp[8:40]
         decode.apply_static_standard(r, model_payload, msg, rom_id)
@@ -251,7 +220,7 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
         # regardless of the static path — a D7-silent standard pack otherwise decodes
         # ~65.5 V / ~6280 C -> false REAL_FAULT (ino: readLiveData fallback).
         if decode.is_all_ff(live_payload):
-            cells_raw = [decode.le16(bridge.transaction(c), 0) for c in F0513_VCELL_CMDS]
+            cells_raw = _read_f0513_cells(bridge)
             temp_raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
             decode.apply_live_f0513(r, cells_raw, temp_raw)   # single-sensor
         else:
@@ -264,11 +233,15 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
     else:
         # --- Older F0513 generation (0x33 frame silent) ---
         f = bridge.transaction(F0513_MODEL_CMD)
+        # No id answer (FF FF) = no pack, as on the device: the cell reads that follow
+        # would otherwise produce a verdict for nothing. `r` is still invalid here.
+        if len(f) < 2 or (f[0] == 0xFF and f[1] == 0xFF):
+            return r
         # serviceBridge returns [b2, b1]; model = BL{b2:X}{b1:X}.
-        model = decode.f0513_model_string(f[1], f[0]) if len(f) >= 2 else "BL?"
+        model = decode.f0513_model_string(f[1], f[0])
         decode.apply_static_f0513(r, model)
 
-        cells_raw = [decode.le16(bridge.transaction(c), 0) for c in F0513_VCELL_CMDS]
+        cells_raw = _read_f0513_cells(bridge)
         temp_raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
         decode.apply_live_f0513(r, cells_raw, temp_raw)
 

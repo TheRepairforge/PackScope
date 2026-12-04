@@ -14,8 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope.models import HwFault, Reading, Verdict
-from packscope.verdict import (
+from packscope.gammes.makita.models import HwFault, Reading, Verdict
+from packscope.gammes.makita.verdict import (
     cell_spread_grade,
     compute_verdict,
     find_hardware_fault,
@@ -149,3 +149,80 @@ def test_imbalance_is_real_fault():
     r = make_reading([4.1, 4.1, 4.1, 4.1, 3.5], 25.0, 26.0)  # spread 0.6 > 0.30
     assert compute_verdict(r) == Verdict.REAL_FAULT
     assert find_hardware_fault(r)[0] == HwFault.IMBALANCE
+
+
+def _live_payload(pack_mv, cells_mv, t1_raw=2981, t2_raw=2981):
+    import struct
+    return list(struct.pack("<6H", pack_mv, *cells_mv) + b"\0\0" + struct.pack("<2H", t1_raw, t2_raw))
+
+
+def test_spread_at_threshold_matches_firmware_float():
+    """The firmware keeps cells and the spread in float and compares to 0.30f: at exactly
+    300 mV the result depends on float rounding, and the Desk must land on the same side."""
+    from packscope.gammes.makita.decode import apply_live_standard
+    # 3002/2702: float spread 0.30000019 > 0.30f -> red on the device.
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(15010, [3002, 3002, 3002, 3002, 2702]))
+    assert compute_verdict(r) == Verdict.REAL_FAULT
+    # 3003/2703: float spread 0.29999995 -> not red on the device.
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(15015, [3003, 3003, 3003, 3003, 2703]))
+    assert compute_verdict(r) != Verdict.REAL_FAULT
+    assert cell_spread_grade(r.cell_diff)[1] != "red"
+
+
+def test_f0513_cell_at_zero_names_its_own_group():
+    """An F0513 cell still at 0 V after its re-reads: the imbalance names that group, not the
+    lowest one above 0.1 V (PocketOBI #88; firmware hostsim case86RealZero)."""
+    r = make_reading([0.0, 3.61, 3.62, 3.60, 3.61], 25.0, 26.0)
+    r.command_version = "F0513"
+    fault, group, _ = find_hardware_fault(r)
+    assert fault == HwFault.IMBALANCE and group == 1
+    assert compute_verdict(r) == Verdict.REAL_FAULT
+
+
+def test_f0513_dropped_cell_read_is_no_pack_not_fault():
+    """A 0xFFFF cell (dropped read) invalidates the reading, as readF0513Cells() does."""
+    from packscope.gammes.makita.decode import apply_live_f0513
+    r = Reading(valid=True)
+    apply_live_f0513(r, [3700, 3700, 0xFFFF, 3700, 3700], 2981)
+    assert compute_verdict(r) == Verdict.UNKNOWN
+
+
+def test_d7_marginal_read_is_no_pack_not_fault():
+    """#54 / issue #16: a D7 answer whose bytes trend to 0xFF (62-63 V cells, 29.56 V pack)
+    is no read, as readLiveData() rejects it - never a HARDWARE FIX on the battery."""
+    from packscope.gammes.makita.decode import apply_live_standard
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(29560, [62320, 63350, 63350, 63480, 63480]))
+    assert not r.valid
+    assert compute_verdict(r) == Verdict.UNKNOWN
+
+
+def test_pack_upper_bound_22v():
+    """#54: a pack field past 22 V (5S x 4.4 V, float) is no read; 22.000 V still reads."""
+    from packscope.gammes.makita.decode import apply_live_f0513, apply_live_standard
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(22000, [3600] * 5))
+    assert r.valid
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(22001, [3600] * 5))
+    assert compute_verdict(r) == Verdict.UNKNOWN
+    r = Reading(valid=True)
+    apply_live_f0513(r, [4401, 4401, 4400, 4400, 4400], 2981)   # cell sum 22.002 V
+    assert compute_verdict(r) == Verdict.UNKNOWN
+
+
+def test_pack_below_5v_is_no_read():
+    """A pack under 5 V is no read on the device (readAllData: bat.valid = false), so the Desk
+    marks it invalid too: the verdict is UNKNOWN and db.insert_reading never stores it."""
+    from packscope.gammes.makita.decode import apply_live_f0513, apply_live_standard
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(4999, [3600] * 5))
+    assert not r.valid and compute_verdict(r) == Verdict.UNKNOWN
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(5000, [1000] * 5))
+    assert r.valid
+    r = Reading(valid=True)
+    apply_live_f0513(r, [999, 1000, 1000, 1000, 1000], 2981)    # cell sum 4.999 V
+    assert not r.valid

@@ -1,7 +1,4 @@
-"""Generate the Desk's Asia catalogs (ja, ko, zh, zh_tw, vi) and Polish next to the EN/FR/DE/ES ones.
-
-Polish has the same shape as the Asia languages in the firmware (a one-column table,
-`strings_pl.h`), so it is generated here too; its Desk-only text lives in `desk_strings_pl.py`.
+"""Generate the Desk's Asia catalogs (ja, ko, zh, zh_tw, vi), Polish and Russian next to the EN/FR/DE/ES ones.
 
 The EU catalogs come from the firmware STRTAB (`gen_locales.py`). The firmware's Asia
 languages live in separate one-column tables (`PocketOBI/strings_<lang>.h`, `STRTAB_<LANG>[]`,

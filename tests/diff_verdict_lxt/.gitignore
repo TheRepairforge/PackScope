@@ -1,0 +1,5 @@
+# build artefacts (host build of the firmware read+verdict path)
+build/
+*.exe
+*.o
+__pycache__/

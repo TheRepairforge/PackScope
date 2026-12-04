@@ -10,15 +10,17 @@ import customtkinter as ctk
 from .. import __version__
 from .. import i18n
 from ..bridge import BridgeClient
+from ..core import registry
+from ..core.gamme import Gamme
 from ..config import Settings, load_settings
 from .. import db as dbmod
 from . import theme
 from . import assets
 from .about import AboutFrame
+from .advisor import AdvisorFrame
 from .connect import ConnectFrame
 from .history import HistoryFrame
 from .liveread import LiveReadFrame
-from .repair import RepairFrame
 from .settings import SettingsFrame
 
 # (key, i18n label key, glyph). Repair/Settings/About reuse the firmware keys so
@@ -39,13 +41,13 @@ class App(ctk.CTk):
         super().__init__()
         self.title("PackScope")
         self.geometry("1040x720")
-        self.minsize(940, 660)
+        self.minsize(1000, 720)
 
         # --- shared state ---
         self.settings: Settings = load_settings()
         self.conn = dbmod.connect(self.settings.resolved_db_path())
         self.bridge: Optional[BridgeClient] = None
-        self.device_gamme: Optional[int] = None   # family id from the bridge contract
+        self._gamme: Optional[Gamme] = None       # the gamme the connected device declared
         self.fw_version: str = ""
         self.connection_label: str = ""     # "COM7" or "Demo"
         self._current = "connect"
@@ -57,17 +59,18 @@ class App(ctk.CTk):
         self.configure(fg_color=theme.BG)
 
         # --- fonts (need the root to exist) ---
-        self.f_brand = ctk.CTkFont(theme.FONT_FAMILY, 15, "bold")
-        self.f_nav = ctk.CTkFont(theme.FONT_FAMILY, 14)
-        self.f_title = ctk.CTkFont(theme.FONT_FAMILY, 16, "bold")
-        self.f_body = ctk.CTkFont(theme.FONT_FAMILY, 13)
-        self.f_small = ctk.CTkFont(theme.FONT_FAMILY, 12)
-        self.f_label = ctk.CTkFont(theme.FONT_FAMILY, 11)
-        self.f_mono = ctk.CTkFont(theme.MONO_FAMILY, 12)
-        self.f_badge = ctk.CTkFont(theme.FONT_FAMILY, 11, "bold")
-        self.f_model = ctk.CTkFont(theme.FONT_FAMILY, 22, "bold")
-        self.f_packv = ctk.CTkFont(theme.FONT_FAMILY, 42, "bold")
-        self.f_stat = ctk.CTkFont(theme.FONT_FAMILY, 17, "bold")
+        self.f_brand = ctk.CTkFont(theme.FONT_FAMILY, 17, "bold")
+        self.f_nav = ctk.CTkFont(theme.FONT_FAMILY, 15)
+        self.f_title = ctk.CTkFont(theme.FONT_FAMILY, 22, "bold")
+        self.f_body = ctk.CTkFont(theme.FONT_FAMILY, 15)
+        self.f_small = ctk.CTkFont(theme.FONT_FAMILY, 13)
+        self.f_label = ctk.CTkFont(theme.FONT_FAMILY, 12)
+        self.f_mono = ctk.CTkFont(theme.MONO_FAMILY, 14)
+        self.f_badge = ctk.CTkFont(theme.FONT_FAMILY, 12, "bold")
+        self.f_model = ctk.CTkFont(theme.FONT_FAMILY, 26, "bold")
+        self.f_packv = ctk.CTkFont(theme.FONT_FAMILY, 56, "bold")
+        self.f_stat = ctk.CTkFont(theme.FONT_FAMILY, 20, "bold")
+        self.f_big = ctk.CTkFont(theme.FONT_FAMILY, 40, "bold")
 
         self._build_ui()
 
@@ -76,10 +79,11 @@ class App(ctk.CTk):
         self.grid_rowconfigure(1, weight=1)
         self._build_sidebar()
         self._build_topbar()
+        repair_cls = self.gamme.repair_frame_class() or AdvisorFrame
         self.screens = {
             "connect": ConnectFrame(self, self),
             "live": LiveReadFrame(self, self),
-            "repair": RepairFrame(self, self),
+            "repair": repair_cls(self, self),
             "history": HistoryFrame(self, self),
             "settings": SettingsFrame(self, self),
             "about": AboutFrame(self, self),
@@ -89,6 +93,24 @@ class App(ctk.CTk):
         self.show_screen(self._current)
         if self.bridge is not None and self.connection_label:
             self.set_connected(self.connection_label, self.fw_version)
+
+    # ---------------------------------------------------------------- gamme
+    @property
+    def gamme(self) -> Gamme:
+        """The connected device's gamme (Makita until a device says otherwise: a legacy
+        firmware predates the gamme id)."""
+        return self._gamme or registry.by_id(1)
+
+    def set_gamme(self, g: Optional[Gamme]) -> None:
+        """Switch the active gamme: re-brand the accent and rebuild the screens that depend on
+        it (live read pages, the Repair screen). No-op when nothing changes."""
+        if g is self._gamme:
+            return
+        self._gamme = g
+        theme.set_accent(g.accent if g else None)
+        for w in list(self.grid_slaves()):
+            w.destroy()
+        self._build_ui()
 
     def apply_appearance(self, new_mode: str):
         """Switch light/dark: persist, re-theme, and rebuild the UI in place."""
@@ -131,7 +153,7 @@ class App(ctk.CTk):
 
         brand = ctk.CTkFrame(side, fg_color="transparent")
         brand.grid(row=0, column=0, sticky="ew", padx=14, pady=(16, 18))
-        logo_img = assets.load("pocketobi_icon.png", 28, tint=theme.MAKITA_TEAL)
+        logo_img = assets.load("po_icon.png", 28)
         if logo_img is not None:
             logo = ctk.CTkLabel(brand, text="", image=logo_img)
         else:
@@ -198,13 +220,17 @@ class App(ctk.CTk):
     def set_connected(self, label: str, fw_version: str = ""):
         self.connection_label = label
         self.fw_version = fw_version
-        txt = f"●  {label}" + (f" · fw {fw_version}" if fw_version else "")
+        g = self._gamme.display_name if self._gamme else ""
+        txt = (f"●  {label}" + (f" · {g}" if g else "")
+               + (f" · fw {fw_version}" if fw_version else ""))
         self.top_chip.configure(text=txt, text_color=theme.GREEN)
-        self.side_status.configure(text=f"●  {label}", text_color=theme.GREEN)
+        short = label if len(label) <= 20 else label[:19] + "…"   # the sidebar is narrow
+        self.side_status.configure(text=f"●  {short}", text_color=theme.GREEN)
 
     def set_disconnected(self):
         self.bridge = None
         self.connection_label = ""
+        self.set_gamme(None)        # restores PackScope's own accent (rebuilds if one was active)
         self.top_chip.configure(text="●  " + i18n.t("DESK_STATUS_DISCONNECTED"), text_color=theme.MUTED)
         self.side_status.configure(text="●  " + i18n.t("DESK_STATUS_NOT_CONNECTED"), text_color=theme.DIM)
 

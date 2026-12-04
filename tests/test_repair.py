@@ -6,8 +6,12 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from packscope import db as dbmod
-from packscope import decode, demo, protocol
-from packscope.models import Reading
+from packscope.gammes.makita import GAMME as MAKITA
+from packscope.gammes.makita import decode, demo, protocol
+from packscope.bridge import BridgeError
+from packscope.gammes.makita.models import HwFault, Reading
+from packscope.gammes.makita.verdict import diagnose
+from packscope.ui.repair import proceed_allowed
 
 
 def test_build_repaired_frame_clears_lock_keeps_failure_code():
@@ -58,13 +62,13 @@ def test_unlock_issues_the_repair_sequence():
 def test_repair_session_roundtrip():
     conn = dbmod.connect_memory()
     before = protocol.read_all(demo.false_lock())
-    bid = dbmod.insert_reading(conn, before)
+    bid = dbmod.insert_reading(conn, MAKITA, before)
     sid = dbmod.create_repair_session(conn, before.serial_no, bid, "REPAIRABLE")
 
     after = protocol.read_all(demo.healthy())
-    aid = dbmod.insert_reading(conn, after, wizard_session_id=sid)
+    aid = dbmod.insert_reading(conn, MAKITA, after, wizard_session_id=sid)
     dbmod.finish_repair_session(conn, sid, after_reading_id=aid,
-                                override_used=False, unlocked_ok=True,
+                                unlocked_ok=True,
                                 held=True, notes="held after charge")
 
     rows = dbmod.get_repair_sessions(conn)
@@ -75,3 +79,61 @@ def test_repair_session_roundtrip():
     assert s["unlocked_ok"] == 1
     assert s["held"] == 1
     assert s["verdict_before"] == "REPAIRABLE"
+
+
+# --- D49: the Desk unlock gate is the firmware's (no override, lockCauses != 0) ---
+
+def _gate(bridge):
+    d = diagnose(protocol.read_all(bridge, extended=False))
+    return proceed_allowed(d["hw_fault"] != HwFault.NONE, d["lock_causes"] != 0)
+
+
+def test_gate_allows_a_false_lock():
+    d = diagnose(protocol.read_all(demo.false_lock(), extended=False))
+    assert d["lock_causes"] == decode.LF_N34
+    assert _gate(demo.false_lock())
+
+
+def test_gate_refuses_failure_code_without_lock_causes():
+    # Failure-code nybble set (r.locked) but a self-consistent frame: the firmware
+    # finds no lock cause and refuses ("nothing to repair"); so must the Desk.
+    r = protocol.read_all(demo.latched(), extended=False)
+    assert r.locked and decode.lock_causes(r.msg) == 0
+    assert not _gate(demo.latched())
+
+
+def test_gate_refuses_a_healthy_pack():
+    assert not _gate(demo.healthy())
+
+
+def test_gate_refuses_a_hardware_fault_even_with_a_lock():
+    # No override exists: a hardware fault blocks Proceed whatever the lock state.
+    assert not proceed_allowed(True, True)
+    assert not proceed_allowed(True, False)
+    assert proceed_allowed(False, True)
+    assert not proceed_allowed(False, False)
+
+
+def test_unlock_writes_nothing_without_lock_causes():
+    # Second gate, like the firmware CONFIRM_UNLOCK step: no cause -> no write.
+    b = demo.latched()
+    b.sent.clear()
+    try:
+        protocol.unlock(b)
+    except BridgeError:
+        pass
+    else:
+        raise AssertionError("unlock must refuse a pack with no lock cause")
+    assert protocol.ARM_CMD not in b.sent
+    assert protocol.STORE_CMD not in b.sent
+    assert protocol.RESET_ERROR_CMD not in b.sent
+
+
+def test_override_used_is_always_written_as_zero():
+    # Retired field (D49): the column stays for schema compatibility, always 0.
+    conn = dbmod.connect_memory()
+    before = protocol.read_all(demo.false_lock())
+    bid = dbmod.insert_reading(conn, MAKITA, before)
+    sid = dbmod.create_repair_session(conn, before.serial_no, bid, "REPAIRABLE")
+    dbmod.finish_repair_session(conn, sid, after_reading_id=bid, unlocked_ok=False)
+    assert dbmod.get_repair_sessions(conn)[0]["override_used"] == 0

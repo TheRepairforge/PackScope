@@ -11,7 +11,7 @@ datas = [
 ]
 datas += collect_data_files("customtkinter")
 
-hiddenimports = collect_submodules("customtkinter")
+hiddenimports = collect_submodules("customtkinter") + collect_submodules("packscope")  # gammes load lazily
 
 a = Analysis(
     ["run.py"],

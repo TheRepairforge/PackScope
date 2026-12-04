@@ -7,11 +7,20 @@ import time
 
 import customtkinter as ctk
 
-from .. import protocol
 from ..bridge import BridgeError, SerialBridge, list_serial_ports
-from ..demo import DEMO_PACKS
+from ..core import contract as contractmod
+from ..core import registry
 from ..i18n import t
 from . import theme
+
+
+def _demo_packs():
+    """Every installed gamme's canned packs, as {"<tab> · <name>": (gamme, factory)}."""
+    out = {}
+    for g in registry.all_gammes():
+        for name, factory in g.demo_packs().items():
+            out[f"{g.tab_label} · {name}"] = (g, factory)
+    return out
 
 
 def _card(master):
@@ -76,7 +85,7 @@ class ConnectFrame(ctk.CTkFrame):
                      text_color=theme.DIM).grid(row=0, column=0, columnspan=2,
                                                 sticky="w", padx=16, pady=(14, 10))
         self.demo_pick = ctk.CTkOptionMenu(
-            demo, width=260, font=app.f_body, values=list(DEMO_PACKS.keys()),
+            demo, width=260, font=app.f_body, values=list(_demo_packs().keys()),
             fg_color=theme.PANEL2, button_color=theme.BORDER2, text_color=theme.TEXT,
             dropdown_fg_color=theme.PANEL2, dropdown_text_color=theme.TEXT)
         self.demo_pick.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 14))
@@ -104,12 +113,12 @@ class ConnectFrame(ctk.CTkFrame):
             last = None
             for _ in range(6):
                 try:
-                    ver = protocol.read_version(bridge)
+                    ver = contractmod.read_version(bridge)
                     # Contract probe: [version, gamme, cell_count]. All-None = legacy
                     # firmware (predates the 0x02 opcode); a v1 firmware reports only
                     # the version. Never raises — a mismatch is a warning, not a
                     # connection failure.
-                    contract = protocol.read_contract(bridge)
+                    contract = contractmod.read_contract(bridge)
                     return bridge, ver, contract
                 except BridgeError as exc:
                     last = exc
@@ -122,29 +131,39 @@ class ConnectFrame(ctk.CTkFrame):
 
         def done(res):
             bridge, ver, contract = res
+            # Route by what the device declares in its contract; a legacy firmware (no gamme
+            # id) is a Makita PocketOBI. An id with no installed gamme is refused cleanly.
+            gamme = registry.for_contract(contract)
+            if gamme is None:
+                try:
+                    bridge.close()
+                except Exception:
+                    pass
+                self.connect_btn.configure(state="normal", text=t("DESK_NAV_CONNECT"))
+                self.status.configure(text=t("DESK_CONN_ERR_GAMME", contract.gamme),
+                                      text_color=theme.RED)
+                return
             proto = contract.protocol
-            # Device-reported family id: routes decoding by what the device says
-            # instead of guessing from the model string, once a second gamme's
-            # decoder exists. None on a v1 firmware -> fall back to inference.
-            self.app.device_gamme = contract.gamme
-            self.app.bridge = bridge
             fw = f"{ver[1]}.{ver[2]}"
             # Some firmware builds report 0.0 on the version query — don't surface a
             # meaningless "fw 0.0"; just show a connected bridge.
             shown = "" if fw == "0.0" else fw
-            self.app.set_connected(port, shown)
-            self.connect_btn.configure(state="normal", text=t("DESK_NAV_CONNECT"))
             msg = t("DESK_CONN_CONNECTED") if not shown else t("DESK_CONN_CONNECTED_FW", shown)
-            # Non-blocking compatibility banner: warn (never block) when the
-            # firmware's contract version doesn't match the one this Desk mirrors.
-            if proto != protocol.EXPECTED_PROTOCOL:
+            if proto != contractmod.EXPECTED_PROTOCOL:
                 if proto is None:
                     warn = t("DESK_CONN_WARN_LEGACY")
                 else:
-                    warn = t("DESK_CONN_WARN_MISMATCH", proto, protocol.EXPECTED_PROTOCOL)
-                self.status.configure(text=msg + "\n" + warn, text_color=theme.AMBER)
+                    warn = t("DESK_CONN_WARN_MISMATCH", proto, contractmod.EXPECTED_PROTOCOL)
+                text, color = msg + chr(10) + warn, theme.AMBER
             else:
-                self.status.configure(text=msg, text_color=theme.GREEN)
+                text, color = msg, theme.GREEN
+            self.app.bridge = bridge
+            self.app.fw_version = shown
+            self.app.set_connected(port, shown)
+            # Switching gamme re-brands and REBUILDS the screens: this frame may be replaced,
+            # so the status goes through the live frame, not ``self``.
+            self.app.set_gamme(gamme)
+            self.app.screens["connect"].show_result(text, color)
 
         def err(exc):
             self.connect_btn.configure(state="normal", text=t("DESK_NAV_CONNECT"))
@@ -158,11 +177,19 @@ class ConnectFrame(ctk.CTkFrame):
 
         self.app.run_async(work, done, err)
 
+    def show_result(self, text, color):
+        self.connect_btn.configure(state="normal", text=t("DESK_NAV_CONNECT"))
+        self.status.configure(text=text, text_color=color)
+
     def _use_demo(self):
-        name = self.demo_pick.get()
-        self.app.bridge = DEMO_PACKS[name]()
-        self.app.set_connected(f"Demo · {name}", "demo")
-        self.status.configure(text=t("DESK_CONN_DEMO_ACTIVE", name), text_color=theme.GREEN)
+        label = self.demo_pick.get()
+        gamme, factory = _demo_packs()[label]
+        self.app.bridge = factory()
+        self.app.fw_version = "demo"
+        self.app.set_connected(f"Demo · {label}", "demo")
+        self.app.set_gamme(gamme)
+        self.app.screens["connect"].show_result(
+            t("DESK_CONN_DEMO_ACTIVE", label), theme.GREEN)
 
     def _disconnect(self):
         if self.app.bridge is not None:
@@ -171,4 +198,4 @@ class ConnectFrame(ctk.CTkFrame):
             except Exception:
                 pass
         self.app.set_disconnected()
-        self.status.configure(text=t("DESK_CONN_DISCONNECTED"), text_color=theme.MUTED)
+        self.app.screens["connect"].show_result(t("DESK_CONN_DISCONNECTED"), theme.MUTED)

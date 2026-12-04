@@ -13,6 +13,7 @@ from .components import SectionHeader, divider
 _YOUTUBE = "https://www.youtube.com/channel/UCQL_-pcIEkrDPyljl3QPzcw"
 _GITHUB = "https://github.com/TheRepairforge/PocketOBI"
 
+# One About for every gamme; the credits are listed here and filled in as the project grows.
 _CREDITS = (
     "Built on the Open Battery Information project by Martin Jansson (MIT) — the "
     "protocol groundwork PocketOBI reuses. Decode/verdict logic is a 1:1 port of the "
@@ -34,7 +35,7 @@ class AboutFrame(ctk.CTkFrame):
         self._egg_n = 0
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.grid(row=0, column=0, sticky="w", padx=20, pady=(18, 4))
-        logo_img = assets.load("pocketobi_icon.png", 40, tint=theme.MAKITA_TEAL)
+        logo_img = assets.load("po_icon.png", 40)
         if logo_img is not None:
             self.logo_lbl = ctk.CTkLabel(head, text="", image=logo_img)
         else:
@@ -58,8 +59,8 @@ class AboutFrame(ctk.CTkFrame):
 
         self.ver = ctk.CTkLabel(card, text="", font=app.f_body, text_color=theme.MUTED)
         self.ver.grid(row=1, column=0, sticky="w", padx=20, pady=(6, 2))
-        ctk.CTkLabel(card, text="Standalone reader/diagnostic companion for Makita LXT "
-                     "battery packs, over a PocketOBI USB-serial bridge.",
+        ctk.CTkLabel(card, text="Companion app for the PocketOBI battery readers: "
+                     "diagnostics, history and repair advice, over a USB-serial bridge.",
                      font=app.f_small, text_color=theme.MUTED, wraplength=560,
                      justify="left").grid(row=2, column=0, sticky="w", padx=20)
 

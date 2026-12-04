@@ -7,7 +7,8 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import db as dbmod, demo_history, healthcard
+from packscope import db as dbmod, healthcard
+from packscope.gammes.makita import demo_history
 
 
 def test_build_html_contains_key_facts():

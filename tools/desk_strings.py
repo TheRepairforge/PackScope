@@ -412,11 +412,6 @@ DESK = {
               "Akku kann weiterhin gesperrt erscheinen. Sie können es trotzdem versuchen.",
         "es": "Generación antigua (F0513): el desbloqueo no está validado en este BMS y el pack "
               "puede seguir bloqueado. Puede intentarlo de todos modos."},
-    "DESK_RPR_OVERRIDE": {
-        "en": "Override: unlock anyway (fix the hardware first)",
-        "fr": "Forcer : débloquer quand même (réparer d'abord le matériel)",
-        "de": "Erzwingen: trotzdem entsperren (zuerst die Hardware reparieren)",
-        "es": "Forzar: desbloquear igualmente (reparar primero el hardware)"},
     "DESK_RPR_PROCEED": {"en": "Proceed to unlock", "fr": "Passer au déblocage",
                          "de": "Weiter zum Entsperren", "es": "Pasar al desbloqueo"},
     "DESK_RPR_START_OVER": {"en": "Start over", "fr": "Recommencer",
@@ -543,6 +538,11 @@ DESK = {
         "fr": "Connecté — firmware %s, pont actif.",
         "de": "Verbunden — Firmware %s, Brücke aktiv.",
         "es": "Conectado — firmware %s, puente activo."},
+    "DESK_CONN_ERR_GAMME": {
+        "en": "This device reports gamme id %s, which this PackScope has no decoder for.",
+        "fr": "Cet appareil annonce la gamme %s, que ce PackScope ne sait pas décoder.",
+        "de": "Dieses Gerät meldet Gamme-ID %s, für die dieses PackScope keinen Decoder hat.",
+        "es": "Este dispositivo informa la gama %s, para la que este PackScope no tiene decodificador."},
     "DESK_CONN_WARN_LEGACY": {
         "en": "  ⚠ Older firmware (pre-contract): some readings and verdicts may be missing or "
               "differ from this app. Update the PocketOBI firmware for full parity.",
@@ -733,3 +733,9 @@ DESK = {
                               "de": "Ladesperre", "es": "Bloqueo cargador"},
     "DESK_HIST_NO": {"en": "no", "fr": "non", "de": "nein", "es": "no"},
 }
+
+
+# --- HiKOKI MultiVolt gamme (HK_* keys, authored in desk_strings_hikoki.py) ---
+from desk_strings_hikoki import HIKOKI  # noqa: E402
+
+DESK.update(HIKOKI)

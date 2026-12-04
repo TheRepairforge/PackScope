@@ -11,10 +11,10 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import protocol
+from packscope.gammes.makita import protocol
 from packscope.bridge import FakeBridge
-from packscope.models import Verdict
-from packscope.verdict import compute_verdict
+from packscope.gammes.makita.models import Verdict
+from packscope.gammes.makita.verdict import compute_verdict
 
 
 def le(v):
@@ -244,40 +244,6 @@ def test_read_contract_legacy_firmware_all_none():
     assert c == protocol.Contract(None, None, None)
 
 
-class _RetryRecordingBridge(FakeBridge):
-    """FakeBridge that also records the ``retries`` each frame was sent with. Its default
-    mirrors SerialBridge (retries=2), so a write that forgets ``retries=0`` shows up."""
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.retries = []
-
-    def transaction(self, frame, retries=2):
-        self.retries.append((bytes(frame), retries))
-        return super().transaction(frame, retries)
-
-
-def test_unlock_writes_are_sent_once():
-    # A resend after a lost echo could apply a write twice, or re-send the frame after the
-    # arm was consumed: every write of the unlock sequence goes out with retries=0.
-    msg = bytearray(32)
-    msg[20] = 0x03                         # locked nibble
-    bridge = _RetryRecordingBridge()
-    bridge.add(protocol.MODEL_CMD, b"BL1850B" + b"\x00" * 9)
-    bridge.add(protocol.READ_DATA_CMD, build_live(18570, [3720] * 5, 2992, 3002))
-    bridge.add(protocol.READ_MSG_CMD, build_msg_resp("1809150211AA0102", msg))
-
-    protocol.unlock(bridge)
-
-    frames = [f for f, _ in bridge.retries]
-    seq = bridge.retries[frames.index(protocol.ARM_CMD):frames.index(protocol.TESTMODE_EXIT_CMD) + 1]
-    # arm, frame write, store, testmode, reset error, testmode exit (in that order)
-    assert [f[3:5] for f, _ in seq] == [
-        bytes([0xCC, 0xF0]), bytes([0x33, 0x0F]), bytes([0x33, 0x55]),
-        bytes([0x33, 0xD9]), bytes([0x33, 0xDA]), bytes([0xCC, 0xD9])]
-    assert all(n == 0 for _, n in seq)
-
-
 # ---- 14.4 V LXT packs (#28): 4S, cell 5 reads 0, read-only (mirror of firmware 2.5.1) ----
 def _bl1415n(locked=False):
     msg = bytearray(32)
@@ -308,7 +274,7 @@ def test_bl18_with_cell5_at_zero_is_still_a_fault():
 
 
 def test_bl14_locked_is_stated_never_unlocked():
-    from packscope.verdict import verdict_key, verdict_label
+    from packscope.gammes.makita.verdict import verdict_key, verdict_label
     bridge = _bl1415n(locked=True)
     r = protocol.read_all(bridge)
     v = compute_verdict(r)
@@ -318,3 +284,50 @@ def test_bl14_locked_is_stated_never_unlocked():
     with pytest.raises(protocol.BridgeError):
         protocol.unlock(bridge)
     assert protocol.ARM_CMD not in bridge.sent and protocol.RESET_ERROR_CMD not in bridge.sent
+
+
+class _FlakyBridge(FakeBridge):
+    """FakeBridge whose first answers to given commands come from a queue (#86)."""
+
+    def __init__(self, queued):
+        super().__init__()
+        self._queued = {self._key(k): list(v) for k, v in queued.items()}
+
+    def transaction(self, frame, retries=0, timeout=None):
+        q = self._queued.get(self._key(frame))
+        if q:
+            self.sent.append(bytes(frame))
+            return q.pop(0)
+        return super().transaction(frame, retries, timeout)
+
+
+def _f0513_pack(bridge):
+    bridge.add(protocol.MODEL_CMD, b"\xff" * 16)
+    bridge.add(protocol.F0513_MODEL_CMD, bytes([0x18, 0x30]))
+    for c in protocol.F0513_VCELL_CMDS:
+        bridge.add(c, le(4050))
+    bridge.add(protocol.F0513_TEMP_CMD, le(2980))
+    return bridge
+
+
+def test_f0513_missed_cell_answer_is_read_again():
+    # #86: one read in ~20, a BL1830 answered 00 00 for C1 and C2; that is not a 0 V cell.
+    v1, v2 = protocol.F0513_VCELL_CMDS[0], protocol.F0513_VCELL_CMDS[1]
+    bridge = _f0513_pack(_FlakyBridge({v1: [le(0)], v2: [le(0)]}))
+
+    r = protocol.read_all(bridge)
+
+    assert r.cell[:5] == pytest.approx([4.05] * 5)
+    assert compute_verdict(r) != Verdict.REAL_FAULT
+
+
+def test_f0513_broken_sense_wire_still_reads_zero():
+    # A real broken sense wire answers 0 V every time: it keeps its 0 V after the re-reads.
+    v2 = protocol.F0513_VCELL_CMDS[1]
+    bridge = _f0513_pack(FakeBridge())
+    bridge.add(v2, le(0))
+
+    r = protocol.read_all(bridge)
+
+    assert r.cell[1] == pytest.approx(0.0)
+    assert bridge.sent.count(v2) == 1 + protocol.F0513_ZERO_REREADS

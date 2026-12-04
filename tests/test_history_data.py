@@ -5,8 +5,10 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from packscope import db as dbmod, demo_history, protocol
-from packscope.demo import healthy
+from packscope import db as dbmod
+from packscope.gammes.makita import GAMME as MAKITA
+from packscope.gammes.makita import demo_history, protocol
+from packscope.gammes.makita.demo import healthy
 
 
 def test_seed_creates_batteries_and_is_idempotent():
@@ -54,7 +56,7 @@ def test_repair_session_ground_truth():
 
 def test_upsert_battery_roundtrip():
     conn = dbmod.connect_memory()
-    dbmod.insert_reading(conn, protocol.read_all(healthy()))
+    dbmod.insert_reading(conn, MAKITA, protocol.read_all(healthy()))
     dbmod.upsert_battery(conn, "1807050214BC4E37", alias="My pack", tags=["x", "y"])
     b = dbmod.get_battery(conn, "1807050214BC4E37")
     assert b["alias"] == "My pack"
@@ -67,7 +69,7 @@ def test_upsert_battery_roundtrip():
 def test_clear_demo_leaves_real_data():
     conn = dbmod.connect_memory()
     demo_history.seed(conn)
-    real_id = dbmod.insert_reading(conn, protocol.read_all(healthy()))  # real (is_demo=0)
+    real_id = dbmod.insert_reading(conn, MAKITA, protocol.read_all(healthy()))  # real (is_demo=0)
     dbmod.clear_demo(conn)
     assert dbmod.has_demo(conn) is False
     assert dbmod.get_reading(conn, real_id) is not None      # real reading survived
