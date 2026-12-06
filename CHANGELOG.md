@@ -33,7 +33,7 @@ the device's own unlock gate. Mirrors PocketOBI 2.9.1 and PocketOBI-BSL 1.0.0.
   PocketOBI-BSL firmware.
 - HiKOKI demo history (four BSL36A18 packs: healthy, a false lockout reset on the device, the dead-cell bench pack, and a pack that degrades HEALTHY → SUSPECT → FAULT); demo data is seeded per gamme.
 - PocketOBI "PO" icon (battery + pulse) as the app logo in the sidebar and About.
-- HiKOKI lockout-reset client for the new bridge opcode `0x11` (`reset_lockout()`): sent once, never resent, with a per-call timeout; the device keeps it **disabled by default**. - **Reset button on the Repair screen** (HiKOKI): inactive unless the device answers that its reset is enabled (it is disabled by default); asks for confirmation, runs the reset once on the device, then re-reads the pack. Generic `Gamme.bridge_repair_offer / bridge_repair_run` hooks; `tools/ui_repair_check.py` is the end-to-end check.
+- HiKOKI lockout-reset client for the new bridge opcode `0x11` (`reset_lockout()`): sent once, never resent, with a per-call timeout; the device runs it through the same checks as its own Repair screen. - **Reset button on the Repair screen** (HiKOKI): inactive unless the device answers that its reset is enabled (it is disabled by default); asks for confirmation, runs the reset once on the device, then re-reads the pack. Generic `Gamme.bridge_repair_offer / bridge_repair_run` hooks; `tools/ui_repair_check.py` is the end-to-end check.
 - Generic UI renderer for declarative gamme views; history family tabs come from the
   installed gammes; brand accent follows the connected gamme.
 - **14.4 V LXT packs (BL14xx), read-only** (PocketOBI issue #28). A model starting with `BL14` is

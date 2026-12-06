@@ -35,7 +35,8 @@ by Martin Jansson (MIT).
 
 Current release: **[latest](https://github.com/TheRepairforge/PackScope/releases/latest)** (v2) — see [CHANGELOG.md](CHANGELOG.md) for details.
 v2 is multi-brand: PackScope routes a device to its battery family by the gamme id it declares,
-and draws each family's own pages. HiKOKI MultiVolt (PocketOBI-BSL 1.0.0) joins Makita LXT. Architecture and how to add a brand: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+and draws each family's own pages. HiKOKI MultiVolt (PocketOBI-BSL 1.0.0) joins Makita LXT:
+[see it on a HiKOKI pack](https://youtu.be/eqWX17eT-5o?t=674) (video, 11:14). Architecture and how to add a brand: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Module | State |
 |---|---|
