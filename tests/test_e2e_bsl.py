@@ -16,6 +16,7 @@ import serial
 from bsl_device import (COOLDOWN_S, FIRMWARE_TAG, FIXTURE, FakeSerial, MockBslDevice, RS_BAD_REQUEST,
                         load_packs)
 from packscope import db as dbmod
+from packscope import i18n
 from packscope.bridge import BridgeError, SerialBridge
 from packscope.core import contract as contractmod
 from packscope.core import registry
@@ -199,7 +200,9 @@ def test_a_lock_that_survives_is_a_fault_for_the_session_on_both_sides(rig):
     assert gamme.verdict(again) == Verdict.REAL_FAULT          # Desk mirrors the device memory
     assert not gamme.bridge_repair_offer(bridge, again).ready
     dev.clock_ctl.t += COOLDOWN_S * 10
-    assert gamme.bridge_repair_run(bridge).kind == "amber"     # device: refused until reboot
+    refused = gamme.bridge_repair_run(bridge)                  # device: refused until reboot
+    assert refused.kind == "red" and not refused.reread        # ...and the Desk says it re-locked
+    assert refused.text.startswith(i18n.t("HK_RST_SURVIVED"))
     assert dev.writes == 1
     dev.reboot()
     assert gamme.bridge_repair_run(bridge).kind == "red"       # a power cycle forgets it
