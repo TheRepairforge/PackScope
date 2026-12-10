@@ -252,6 +252,10 @@ def apply_live_standard(r: Reading, payload: Sequence[int]) -> None:
     # rejects it as no read (ino: readLiveData, #54), and so does the pack window (< 5 V, > 22 V).
     if any(c > CELL_V_IMPLAUS for c in r.cell) or pack_v_out_of_range(r):
         r.valid = False
+    # Same for the temperatures (#94 M2): a reply whose tail did not answer carries 0xFFFF in a
+    # sensor word (6280 C). A dropped tail, not a thermistor fault (ino: readLiveData).
+    if le16(p, 14) == 0xFFFF or le16(p, 16) == 0xFFFF:
+        r.valid = False
     # Temperature is 1/10 K: T_C = raw/10 - 273.15 (ino: readLiveData). Confirmed on
     # real packs; a dead thermistor pins near raw 2430 (= -30 C).
     r.temp_cell = f32(le16(p, 14) / 10.0 - 273.15)     # float, as bat.tempCell
@@ -290,6 +294,10 @@ def apply_live_f0513(r: Reading, cells_raw: Sequence[int], temp_raw: int) -> Non
     if pack_v_out_of_range(r):         # < 5 V or > 22 V, as the firmware's readAllData (#54)
         r.valid = False
     r.cell_diff = f32(max(r.cell) - min(r.cell))
+    # An unanswered temperature read is 0xFFFF, 6280 C (#94 M2): no read, never a thermistor
+    # fault (ino: readF0513Cells returns false).
+    if temp_raw == 0xFFFF:
+        r.valid = False
     # Same 1/10 K encoding as the standard path (ino: readF0513Cells). Confirmed on a
     # real F0513 pack (raw 2972 -> 24 C; a /100 decode gives an implausible 29.7 C).
     r.temp_cell = f32(temp_raw / 10.0 - 273.15)

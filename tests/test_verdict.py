@@ -213,6 +213,36 @@ def test_d7_marginal_read_is_no_pack_not_fault():
     assert compute_verdict(r) == Verdict.UNKNOWN
 
 
+def test_d7_tail_dropout_is_no_read_not_thermistor_fault():
+    """#94 M2: the cells answered, the tail of the D7 reply did not. A temperature word of
+    0xFFFF decodes to 6280 C; a healthy pack must not become a thermistor fault (readLiveData)."""
+    from packscope.gammes.makita.decode import apply_live_standard
+    cells = [3950, 3960, 3940, 3950, 3960]
+    for t1, t2 in ((2981, 0xFFFF), (0xFFFF, 0xFFFF), (0xFFFF, 2981)):
+        r = Reading(valid=True)
+        apply_live_standard(r, _live_payload(19760, cells, t1, t2))
+        assert not r.valid, (t1, t2)
+        assert compute_verdict(r) == Verdict.UNKNOWN
+    # Bytes past the two temperature words at 0xFF are fields nobody decodes: still a read.
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(19760, cells) + [0xFF] * 11)
+    assert r.valid
+    assert compute_verdict(r) == Verdict.HEALTHY
+
+
+def test_f0513_unanswered_temperature_is_no_read():
+    """#94 M2, single-sensor path (F0513, or a D7-silent standard pack's fallback): a
+    temperature read that did not answer (0xFFFF) is no read (readF0513Cells returns false)."""
+    from packscope.gammes.makita.decode import apply_live_f0513
+    r = Reading(valid=True)
+    apply_live_f0513(r, [3950, 3960, 3940, 3950, 3960], 0xFFFF)
+    assert not r.valid
+    assert compute_verdict(r) == Verdict.UNKNOWN
+    r = Reading(valid=True)
+    apply_live_f0513(r, [3950, 3960, 3940, 3950, 3960], 2972)
+    assert r.valid and abs(r.temp_cell - 24.05) < 0.1
+
+
 def test_pack_upper_bound_22v():
     """#54: a pack field past 22 V (5S x 4.4 V, float) is no read; 22.000 V still reads."""
     from packscope.gammes.makita.decode import apply_live_f0513, apply_live_standard
