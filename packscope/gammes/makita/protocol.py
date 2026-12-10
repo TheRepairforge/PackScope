@@ -15,8 +15,6 @@ Read ordering (from the hardware findings):
 
 from __future__ import annotations
 
-from typing import NamedTuple, Optional, Tuple
-
 from . import decode
 from ...bridge import BridgeClient, BridgeError, exclusive
 from ...core.contract import (CONTRACT_CMD, EXPECTED_PROTOCOL, GAMME_LXT, GAMME_M18,  # noqa: F401

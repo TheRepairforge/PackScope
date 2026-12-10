@@ -15,9 +15,9 @@ from ... import i18n
 from ...bridge import BridgeClient
 from ...core.gamme import CAP_REPAIR_VIA_BRIDGE, Gamme, ViewContext
 from ...core.verdict import Verdict, verdict_kind
-from ...core.view import (Advice, CellBar, CellGroup, CellGroups, Gauge, Hero, Metric,
+from ...core.view import (CellBar, CellGroup, CellGroups, Gauge, Hero, Metric,
                           MetricGrid, Page, ReadingView)
-from ...units import fmt_delta, fmt_temp, fmt_wear, human_dt, pack_age_years
+from ...units import fmt_delta, fmt_temp, fmt_wear, pack_age_years
 from . import decode, demo, demo_history, protocol
 from .models import (is_14v_model, CELL_V_CRIT, CELL_V_MIN, DIFF_BAD, DIFF_WARN, TEMP_MAX_PLAUS,
                      TEMP_MIN_PLAUS, Reading, valid_ymd)

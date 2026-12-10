@@ -36,7 +36,6 @@ import argparse
 import json
 import re
 import sys
-import unicodedata
 from pathlib import Path
 
 # Firmware column order in STRTAB[...][LANG_COUNT].

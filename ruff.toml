@@ -1,0 +1,13 @@
+# Lint config for PackScope. CI runs `ruff check` (.github/workflows/ci.yml); the version is pinned in constraints.txt.
+# A deliberately small rule set: syntax errors and pyflakes (undefined names, unused imports and
+# variables). Widen it one family at a time, with the fixes in the same commit.
+target-version = "py312"
+line-length = 110
+extend-exclude = ["__pycache__"]
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# theme.apply() writes the palette names into the module's globals() at import time.
+"packscope/ui/theme.py" = ["F821"]

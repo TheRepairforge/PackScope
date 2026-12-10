@@ -1,7 +1,5 @@
-# PackScope runtime dependencies
+# PackScope runtime dependencies (what PackScope.bat and the release bundle install).
+# Tests and lint: requirements-dev.txt. Exact versions CI and the release build use: constraints.txt.
 pyserial>=3.5
 customtkinter>=5.2
 pillow>=10.0        # CTkImage (logos)
-
-# Dev / test only
-pytest>=8.0

@@ -68,7 +68,9 @@ No PocketOBI unit to hand? On the Connect screen pick a demo pack and click
 "Use demo bridge" to explore the whole app offline.
 
 ```bash
+.venv/Scripts/python -m pip install -r requirements-dev.txt -c constraints.txt   # tests + lint, pinned
 .venv/Scripts/python -m pytest -q     # run the tests
+.venv/Scripts/python -m ruff check .  # lint (ruff.toml)
 ```
 
 ## Layout

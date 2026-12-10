@@ -1,0 +1,5 @@
+# Dev / test / lint: the runtime set plus the tools.
+#   python -m pip install -r requirements-dev.txt -c constraints.txt
+-r requirements.txt
+pytest>=8.0
+ruff>=0.17

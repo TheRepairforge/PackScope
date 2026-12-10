@@ -7,7 +7,6 @@ from typing import Callable, Optional
 
 import customtkinter as ctk
 
-from .. import __version__
 from .. import i18n
 from ..bridge import BridgeClient
 from ..core import registry
