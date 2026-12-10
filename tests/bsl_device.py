@@ -24,7 +24,12 @@ verdict, so a test sees the device refuse what the device refuses (resetLockoutE
         "mute"     the pack never answers again (RS_NO_PACK, after 0xFF)
 
 Any run that wrote starts the 60 s cooldown (MV_BRIDGE_RESET_COOLDOWN_MS); the device clock is
-injectable so a test can step past it. ``reboot()`` forgets the session memory as a power cycle does.
+injectable so a test can step past it. ``reboot()`` forgets the session memory as a power cycle does,
+and runs the boot read (PocketOBI-BSL.ino setup): the cell count opcode 0x02 declares is the global
+``cellCount`` (decode.cpp), 10 until a device-side full read of an 18 V pack sets 5. The 0x10
+pass-through never sets it; the boot read and a reset's fresh read do. A pack plugged in after boot
+is therefore declared with the previous count. Simplification: a pack that survives keeps exactly
+the lock bits it had (the firmware reports the last read's mask, which could differ).
 """
 
 from __future__ import annotations
@@ -108,6 +113,8 @@ class MockBslDevice:
 
     # ---- device state that a power cycle resets ---------------------------------------------
     def reboot(self) -> None:
+        self.cell_count = 10            # decode.cpp: uint8_t cellCount = 10
+        self._device_read()             # setup(): readAllData() once at boot
         self.last_answer = None         # mvLastAnswerMs = 0
         self.wrote_at = None            # rstWrote / rstWroteMs
         self.survived_id = None         # rstSurvivedSet / Model / Serial
@@ -128,9 +135,16 @@ class MockBslDevice:
             return False
         return all(self.regs.get(r) is not None for r in (1001, 1004, 1003, 1010, 1009))
 
+    def _device_read(self) -> bool:
+        """readAllData() on the device: sets cellCount when the pack reads."""
+        ok = self._read_all_ok()
+        if ok:
+            self.cell_count = 5 if self.pack["expect"]["is18"] else 10
+        return ok
+
     def _reset(self):
         """resetLockoutEx() as reset.cpp v1.0.0 orders its gate; returns (status, before, after)."""
-        if not self._read_all_ok():
+        if not self._device_read():
             return RS_NO_PACK, 0, 0
         before = self._lock_or()
         if self.survived_id is not None and self.survived_id == self._identity():
@@ -186,8 +200,7 @@ class MockBslDevice:
         if cmd == 0x01:
             rsp[:3] = bytes(FW_VERSION)[:rsp_len]
         elif cmd == 0x02:
-            cells = 5 if (self.pack and self.pack["expect"]["is18"]) else 10
-            rsp[:3] = bytes([PROTOCOL_VERSION, GAMME_MV, cells])[:rsp_len]
+            rsp[:3] = bytes([PROTOCOL_VERSION, GAMME_MV, self.cell_count])[:rsp_len]
         elif cmd == 0x10:
             reg = (data[0] << 8 | data[1]) if length == 2 else -1
             fields = self._read_register(reg) if reg in READABLE else None

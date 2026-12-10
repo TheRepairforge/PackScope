@@ -23,8 +23,8 @@ from .model import MVBatteryData
 REGISTER_CMD = 0x10
 NO_REPLY = 0xFF
 
-# Lockout reset (bridge opcode 0x11). DISABLED BY DEFAULT on the device: a PocketOBI-BSL built with
-# MV_RESET_ENABLED 0 answers ResetStatus.DISABLED and never touches the pack. See DECISIONS.md D32.
+# Lockout reset (bridge opcode 0x11, DECISIONS.md D32). Enabled in every release build (D71); a
+# PocketOBI-BSL built with MV_RESET_ENABLED 0 answers ResetStatus.DISABLED and never touches the pack.
 RESET_CMD = 0x11
 RESET_CONFIRM = 0xA5          # mandatory arming byte, mirrors MV_BRIDGE_RESET_CONFIRM
 RESET_QUERY = 0x00            # asks "is the reset available?" — never writes, mirrors MV_BRIDGE_RESET_QUERY
@@ -106,8 +106,10 @@ class ResetResult:
 
     @property
     def written(self) -> bool:
-        """True when the device actually sent write frames to the pack."""
-        return self.status in (ResetStatus.CLEARED, ResetStatus.SURVIVED)
+        """True when the device sent write frames to the pack: CLEARED, SURVIVED, or NO_PACK with
+        mask_after 0xFF (written, then mute; the device starts its cooldown on it too, bridge.cpp)."""
+        return (self.status in (ResetStatus.CLEARED, ResetStatus.SURVIVED)
+                or (self.status == ResetStatus.NO_PACK and self.mask_after == 0xFF))
 
 
 def reset_frame() -> bytes:

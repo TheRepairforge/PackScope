@@ -75,10 +75,19 @@ def test_connect_routes_to_hikoki_without_resetting_the_board(rig):
     assert dev.bus_reads == []                         # the handshake never touches the pack
 
 
-def test_an_18v_pack_declares_five_cells(rig):
+def test_the_declared_cell_count_is_the_device_s_last_full_read(rig):
+    """cellCount (decode.cpp) is set by the device's own full read (boot, reset), never by the 0x10
+    pass-through: an 18 V pack attached at boot is declared 5, one plugged in later is not. The
+    Desk routes on the gamme id only, never on this count."""
     name = next(n for n, p in PACKS.items() if p["expect"]["is18"])
     *_, contract = rig(name)
     assert contract.cell_count == 5
+    dev, ser, bridge, gamme, *_, contract = rig(None)
+    assert contract.cell_count == 10
+    dev.attach(PACKS[name])
+    b = gamme.read(bridge)
+    assert gamme.is_valid(b) and b.is_18v                     # the Desk reads it right anyway
+    assert contractmod.read_contract(bridge).cell_count == 10
 
 
 # ----------------------------------------------------------------------- read and verdict

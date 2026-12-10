@@ -540,6 +540,8 @@ class TestResetOpcode:
         assert r.survived and r.written
         assert not parse_reset_response(bytes([0, 0, 0, 0])).written     # disabled: nothing written
         assert not parse_reset_response(bytes([3, 0, 0, 0])).written     # nothing to clear
+        assert parse_reset_response(bytes([4, 128, 0xFF, 0])).written    # written, then mute
+        assert not parse_reset_response(bytes([4, 0, 0, 0])).written     # mute before any write
 
     def test_old_firmware_empty_payload_is_unsupported(self):
         assert parse_reset_response(b"").status == ResetStatus.UNSUPPORTED

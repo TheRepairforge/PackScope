@@ -421,7 +421,7 @@ class HikokiMv(Gamme):
     def demo_packs(self):
         return dict(demo.DEMO_PACKS)
 
-    # ---- PC-triggered lockout reset (bridge opcode 0x11, disabled by default on the device) ------
+    # ---- PC-triggered lockout reset (bridge opcode 0x11; the device build decides, D71) ---------
     def bridge_repair_offer(self, bridge: BridgeClient, b: MVBatteryData):
         """The reset button's state: ACTIVE only when the device answers READY to the read-only
         query. A device with the reset disabled (the default) leaves the button inactive."""
