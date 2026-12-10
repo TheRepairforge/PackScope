@@ -10,6 +10,7 @@ The Desk never writes to a HiKOKI pack itself. It can ask the device to run its 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any, Dict, List
 
@@ -27,7 +28,7 @@ from .model import (CELL_V_CRIT, CELL_V_DEAD, CELL_V_MIN, DIFF_BAD, DIFF_WARN, M
 from .toolcat import tool_category
 from .verdict import (compute_verdict, lock_or, mv_any_lock, mv_bit_characterised,
                       mv_lock_bit_class, mv_lock_bit_ref, mv_lock_bits, mv_lock_class_code,
-                      mv_trip_class, LockClass,
+                      mv_relock_hidden_bank, mv_trip_class, LockClass,
                       reset_confidence, reset_non_resettable_warning, reset_offered, verdict_action,
                       verdict_reason, _bank_to_bank_bad)
 
@@ -129,11 +130,13 @@ class HikokiMv(Gamme):
     # mirrors it: the pack read before a SURVIVED outcome is remembered until the app closes.
     _last_id: tuple | None = None
     _survived_id: tuple | None = None
+    _last_reading: MVBatteryData | None = None
 
     def read(self, bridge: BridgeClient) -> MVBatteryData:
         b = protocol.read_all(bridge)
         if b is not None and b.valid:
             self._last_id = (b.model_id, b.serial)
+            self._last_reading = b
             b.mask_survived_reset = self._last_id == self._survived_id
         return b
 
@@ -461,7 +464,13 @@ class HikokiMv(Gamme):
             return RepairOutcome("green", t("HK_RST_CLEARED", r.mask_before, r.mask_after))
         if st == ResetStatus.SURVIVED:
             self._survived_id = self._last_id   # mirror the device's session memory (read() above)
-            return RepairOutcome("red", t("HK_RST_SURVIVED") + mute)
+            text = t("HK_RST_SURVIVED")
+            last = self._last_reading
+            if last is not None and last.valid:
+                held = dataclasses.replace(last, mask_survived_reset=True)
+                if mv_relock_hidden_bank(held, compute_verdict(held)):
+                    text += "  " + t("HK_RST_RELOCKS_H")   # #91, as the device's result line
+            return RepairOutcome("red", text + mute)
         if st == ResetStatus.NOTHING:
             return RepairOutcome("muted", t("HK_RST_NOTHING"), reread=False)
         if st == ResetStatus.NO_PACK:

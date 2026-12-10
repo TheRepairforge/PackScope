@@ -76,7 +76,8 @@ _S = {
     "HK_ACT_REPAIR_SENSOR": ("Repair the temp sensor", "Réparer la sonde de température", "Temperatursensor reparieren", "Reparar la sonda de temperatura"),
     "HK_ACT_REPLACE_CELL": ("Replace the cell group", "Remplacer le groupe de cellules", "Zellgruppe ersetzen", "Cambiar el grupo de celdas"),
     "HK_ACT_REBALANCE": ("Slow-charge, then re-check", "Charge lente puis revérifier", "Langsam laden, dann prüfen", "Carga lenta y revisar"),
-    "HK_ACT_CHECK_FUSE": ("Check fuse / pack", "Vérifier fusible / pack", "Sicherung / Akku prüfen", "Revisar fusible / batería"),
+    "HK_ACT_CHECK_FUSE": ("Re-read; if set, open", "Relire; si actif, ouvrir", "Neu lesen; bleibt es, öffnen", "Releer; si sigue, abrir"),
+    "HK_ACT_MEASURE_H": ("Measure bank H cells", "Mesurer cellules banc H", "Zellen Bank H messen", "Medir celdas banco H"),  # #91, BSL wording
     "HK_ACT_SCRAP": ("Likely unrecoverable", "Probablement irrécupérable", "Wahrscheinlich nicht rettbar", "Probablemente irrecuperable"),
     # reset advice (the reset itself is device-side only)
     "HK_RESET_LIKELY": ("Reset: should clear", "Reset : devrait effacer", "Reset: sollte löschen", "Reset: debería borrar"),
@@ -170,6 +171,7 @@ _S = {
         "Verrou effacé (drapeau 0x%02X → 0x%02X). Relecture du pack…",
         "Sperre gelöscht (Flag 0x%02X → 0x%02X). Akku wird neu gelesen…",
         "Bloqueo borrado (indicador 0x%02X → 0x%02X). Releyendo la batería…"),
+    "HK_RST_RELOCKS_H": ("Re-locks: a bank H cell may be low", "Reverrouille: cellule banc H basse?", "Sperrt erneut: Zelle Bank H zu tief?", "Se rebloquea: ¿celda banco H baja?"),  # #91, BSL wording
     "HK_RST_SURVIVED": (
         "The lockout flag was still set after 4 attempts: likely a real fault, not a false lockout.",
         "Le drapeau de verrou est toujours là après 4 essais : probablement un vrai défaut, pas un faux verrou.",

@@ -658,6 +658,23 @@ class TestResetButton:
         # The memory ends with the session: a new instance (app restart) reads the pack fresh.
         assert not type(_hk())().read(br).mask_survived_reset
 
+    def test_a_36v_relock_with_fine_cells_points_at_bank_h(self):
+        # #91 (PocketOBI-BSL mvRelockHiddenBank): the demo pack is 36 V, every reported cell and
+        # both banks fine, its lock bit is not over-voltage / thermal / current class.
+        from packscope import i18n
+        from packscope.gammes.hikoki.verdict import mv_relock_hidden_bank, verdict_action
+        g = type(_hk())()
+        br = _demo.reset_enabled_survives()
+        g.read(br)
+        out = g.bridge_repair_run(br)
+        assert i18n.t("HK_RST_RELOCKS_H") in out.text
+        again = g.read(br)
+        v = compute_verdict(again)
+        assert mv_relock_hidden_bank(again, v) and verdict_action(again, v) == "ACT_MEASURE_H"
+        # Not on the 18 V line (one bank, nothing hidden).
+        again.is_18v = True
+        assert not mv_relock_hidden_bank(again, compute_verdict(again))
+
     def test_no_reset_offered_when_confidence_is_none(self):
         # Same gate as the device's Diagnose step: RC_NONE never reaches Confirm.
         br = _demo.reset_enabled_clears()

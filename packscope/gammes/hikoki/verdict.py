@@ -406,7 +406,23 @@ def verdict_action(b: MVBatteryData, v: Verdict) -> str:
         return "ACT_REBALANCE"
     if b.code_fault:
         return "ACT_REPAIR_SENSOR" if b.fault_fam == Fam.TEMP_SENSOR else "ACT_SCRAP"
+    if mv_relock_hidden_bank(b, v):
+        return "ACT_MEASURE_H"           # #91: 36 V, re-locked, every reported cell fine
     return "ACT_SCRAP"
+
+
+def mv_relock_hidden_bank(b: MVBatteryData, v: Verdict) -> bool:
+    """#91 (firmware mvRelockHiddenBank): a 36 V pack whose lock survived a full reset run while
+    the re-lock is the FIRST cause the reason names (no dead cell, spread, bank gap, fuse flag or
+    fault code found first). Bank H reports a total only, so one low cell there can hold the lock
+    unseen. Not when a set bit is over-voltage, temperature or current class: a low cell does not
+    explain those, and a live over-voltage bit says a cell is high, not low."""
+    if v != Verdict.REAL_FAULT or b.is_18v or verdict_reason(b, v) != "FAULT_RELOCK":
+        return False
+    for idx, bit in mv_lock_bits(b.lock_flags):
+        if mv_lock_bit_class(idx, bit) in (LockClass.OVERVOLT, LockClass.THERMAL, LockClass.CURRENT):
+            return False
+    return True
 
 
 # ===================== reset.cpp: warning + confidence =====================

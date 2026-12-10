@@ -28,9 +28,11 @@ def _mv(x):
     return int(round(x * 1000))
 
 
-def _desk(regs):
+def _desk(regs, survived=False):
     regs = {int(k): v for k, v in regs.items()}
     b = decode_all(lambda reg: regs.get(reg))
+    if b.valid and survived:
+        b.mask_survived_reset = True     # the lock survived a run this session (D84), as test_packs.py
     v = V.compute_verdict(b) if b.valid else None
     maker, known = V.mv_maker_broken(b.model_id, b.lock_flags)
     return {
@@ -57,6 +59,6 @@ def _desk(regs):
 
 @pytest.mark.parametrize("pack", PACKS, ids=[p["name"] for p in PACKS])
 def test_real_pack(pack):
-    got = _desk(pack["regs"])
+    got = _desk(pack["regs"], pack.get("survived", False))
     diff = {k: (got.get(k), want) for k, want in pack["expect"].items() if got.get(k) != want}
     assert not diff, "%s (%s): got vs expected %s" % (pack["name"], pack["why"], diff)
