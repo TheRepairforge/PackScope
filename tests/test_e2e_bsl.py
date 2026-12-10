@@ -271,6 +271,54 @@ def test_bridge_framing_edges():
     assert dev.writes == 0
 
 
+class BusyAtConnect(FakeSerial):
+    """A board busy when the port opens (its boot read of the pack, ~seconds): the frames the PC
+    sends meanwhile wait in its input FIFO. Once free, the device services ONE frame per loop()
+    pass (serviceBridge), so its replies trickle out while the PC has moved on: modelled as the
+    next queued frame serviced once the previous reply has been read. ``reset_input_buffer`` drops
+    only replies already sent."""
+
+    def __init__(self, device, busy_writes):
+        super().__init__(device)
+        self.busy_writes = busy_writes
+        self.fifo: list = []
+
+    def write(self, data):
+        self.writes.append((bytes(data), self.timeout))
+        self.fifo.append(bytes(data))
+        return len(data)
+
+    def read(self, n):
+        if len(self.writes) > self.busy_writes and self.fifo and not self.device.tx:
+            self.device.feed(self.fifo.pop(0))
+        return super().read(n)
+
+
+def test_first_connect_to_a_busy_board_still_routes_to_hikoki(monkeypatch):
+    """PR-1 (#94): on the first real connect the board is still reading the pack it booted with, so
+    the version frames of the Connect screen's retries queue up and are answered late. A stale 0x01
+    reply then met the 0x02 contract probe, which took the echo mismatch for a legacy firmware and
+    routed a HiKOKI board to the Makita gamme."""
+    import packscope.bridge as bridgemod
+    monkeypatch.setattr(bridgemod.time, "sleep", lambda s: None)
+    ser = BusyAtConnect(MockBslDevice(PACKS["pack2"]), busy_writes=2)
+    monkeypatch.setattr(serial, "Serial", lambda: ser)
+    bridge = SerialBridge("COM-MOCK")
+    ver = None
+    for _ in range(6):                       # the Connect screen's handshake loop
+        try:
+            ver = contractmod.read_version(bridge)
+            contract = contractmod.read_contract(bridge)
+            break
+        except BridgeError:
+            continue
+    assert ver == (1, 0, 0)
+    assert contract == (contractmod.EXPECTED_PROTOCOL, contractmod.GAMME_MV, 10)
+    assert registry.for_contract(contract).key == "HIKOKI-MV"
+    gamme = registry.for_contract(contract)
+    assert gamme.read(bridge).valid          # and the first read is not fed a stale reply
+
+
 def test_the_serial_bridge_reports_a_mute_device_as_a_bridge_error(monkeypatch):
     class Dead(FakeSerial):
         def write(self, data):

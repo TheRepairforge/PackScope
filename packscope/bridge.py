@@ -56,6 +56,11 @@ def exclusive(bridge: BridgeClient) -> ContextManager:
     return lock if lock is not None else nullcontext()
 
 
+# Late replies of OTHER commands skipped in one transaction before giving up: the Connect screen
+# queues at most a few handshake frames while a busy device does not answer.
+_MAX_STALE_REPLIES = 8
+
+
 def _validate_frame(frame: bytes) -> None:
     if len(frame) < 4 or frame[0] != 0x01:
         raise BridgeError(f"malformed command frame: {frame.hex()}")
@@ -134,13 +139,19 @@ class SerialBridge:
                         self._ser.reset_input_buffer()
                         self._ser.write(frame)
                         self._ser.flush()
-                        cmd_echo = self._read_exact(1)[0]
-                        if cmd_echo != expected_cmd:
-                            raise BridgeError(
-                                f"cmd echo mismatch: sent 0x{expected_cmd:02X}, "
-                                f"got 0x{cmd_echo:02X}")
-                        rsp_len = self._read_exact(1)[0]
-                        return self._read_exact(rsp_len)
+                        # A device that was busy (a boot read of the pack) answers the frames
+                        # queued meanwhile one per loop pass, after our flush: a reply echoing
+                        # ANOTHER command is a late answer to an earlier frame. Drain it and
+                        # keep reading for ours, instead of failing this one (#94 PR-1).
+                        for _ in range(_MAX_STALE_REPLIES + 1):
+                            cmd_echo = self._read_exact(1)[0]
+                            rsp_len = self._read_exact(1)[0]
+                            payload = self._read_exact(rsp_len)
+                            if cmd_echo == expected_cmd:
+                                return payload
+                        raise BridgeError(
+                            f"cmd echo mismatch: sent 0x{expected_cmd:02X}, "
+                            f"got 0x{cmd_echo:02X}")
                     except BridgeError as exc:
                         last = exc
                         # Resync: let the firmware's per-byte read timeouts drain any
