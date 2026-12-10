@@ -1,0 +1,289 @@
+"""End to end on a mocked PocketOBI-BSL 1.0.0 board (#62): the real SerialBridge, the real contract
+probe and gamme routing, the HiKOKI read, verdict and view, the history database and the reset
+request, against a device that answers byte for byte as bridge.cpp v1.0.0 and keeps its own reset
+gate (bsl_device.py). Every pack is a real bench read (fixtures/bsl_packs_v1.0.0.json).
+
+What this cannot show: the pack's bus timing, a real wake, a real write. That is the bench half of
+#62 (a real BSL board), which stays open.
+"""
+import json
+import os
+import subprocess
+
+import pytest
+import serial
+
+from bsl_device import (COOLDOWN_S, FIRMWARE_TAG, FIXTURE, FakeSerial, MockBslDevice, RS_BAD_REQUEST,
+                        load_packs)
+from packscope import db as dbmod
+from packscope.bridge import BridgeError, SerialBridge
+from packscope.core import contract as contractmod
+from packscope.core import registry
+from packscope.core.gamme import ViewContext
+from packscope.core.verdict import Verdict
+from packscope.gammes.hikoki import protocol
+
+PACKS = load_packs()
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    """Returns make(pack_name, **device_kwargs) -> (device, fake_serial, bridge, gamme, conn)."""
+    made = []
+
+    def make(name, **kw):
+        clock = Clock()
+        dev = MockBslDevice(PACKS[name] if name else None, clock=clock, **kw)
+        dev.clock_ctl = clock
+        ser = FakeSerial(dev)
+        monkeypatch.setattr(serial, "Serial", lambda: ser)
+        bridge = SerialBridge("COM-MOCK")            # as the Connect screen opens it
+        ver = contractmod.read_version(bridge)
+        contract = contractmod.read_contract(bridge)
+        gamme = registry.for_contract(contract)
+        # The gamme is a module singleton that remembers a survived pack for the app session.
+        monkeypatch.setattr(gamme, "_survived_id", None)
+        monkeypatch.setattr(gamme, "_last_id", None)
+        conn = dbmod.connect_memory()
+        made.append(conn)
+        return dev, ser, bridge, gamme, conn, ver, contract
+
+    yield make
+    for c in made:
+        c.close()
+
+
+def _save(conn, gamme, reading, at):
+    return dbmod.insert_reading(conn, gamme, reading, fw_version="1.0", read_at=at)
+
+
+# ------------------------------------------------------------------- connect and route
+def test_connect_routes_to_hikoki_without_resetting_the_board(rig):
+    dev, ser, bridge, gamme, conn, ver, contract = rig("pack2")
+    assert ser.dtr_rts_at_open == (False, False)       # no ESP32-C3 auto-reset pulse
+    assert ver == (1, 0, 0)
+    assert contract == (contractmod.EXPECTED_PROTOCOL, contractmod.GAMME_MV, 10)
+    assert gamme.key == "HIKOKI-MV"
+    assert dev.bus_reads == []                         # the handshake never touches the pack
+
+
+def test_an_18v_pack_declares_five_cells(rig):
+    name = next(n for n, p in PACKS.items() if p["expect"]["is18"])
+    *_, contract = rig(name)
+    assert contract.cell_count == 5
+
+
+# ----------------------------------------------------------------------- read and verdict
+@pytest.mark.parametrize("name", list(PACKS))
+def test_every_bench_pack_reads_to_the_firmware_verdict(rig, name):
+    dev, ser, bridge, gamme, conn, *_ = rig(name)
+    want = PACKS[name]["expect"]
+    b = gamme.read(bridge)
+    assert gamme.is_valid(b) == want["valid"]
+    v = gamme.verdict(b)
+    assert v.name == want["verdict"]
+    assert ",".join("%02X" % x for x in b.lock_flags) == want["lock"]
+    assert dev.wakes == 1                              # one wake, then reads back to back
+    assert set(dev.bus_reads) <= {1001, 1003, 1004, 1009, 1010, 1016}
+    view = gamme.describe(b, ViewContext())
+    assert view.verdict == v and view.verdict_label and view.pages
+    for f, timeout in ser.writes:
+        if f[3] == protocol.REGISTER_CMD:
+            assert timeout == protocol.REGISTER_TIMEOUT_S
+
+
+def test_a_read_after_30_s_idle_wakes_the_pack_again(rig):
+    dev, ser, bridge, gamme, *_ = rig("pack2")
+    gamme.read(bridge)
+    dev.clock_ctl.t += 31
+    gamme.read(bridge)
+    assert dev.wakes == 2
+
+
+def test_no_pack_attached_is_no_reading(rig):
+    dev, ser, bridge, gamme, conn, *_ = rig(None)
+    b = gamme.read(bridge)
+    assert not gamme.is_valid(b)
+    with pytest.raises(ValueError):
+        dbmod.insert_reading(conn, gamme, b)
+
+
+# --------------------------------------------------------------------------- history
+def test_readings_land_in_history_under_the_hikoki_tab(rig):
+    dev, ser, bridge, gamme, conn, *_ = rig("pack2")
+    b = gamme.read(bridge)
+    _save(conn, gamme, b, "2026-12-10T10:00:00")
+    _save(conn, gamme, gamme.read(bridge), "2026-12-10T10:05:00")
+    rows = dbmod.list_batteries(conn, family="HIKOKI-MV")
+    assert len(rows) == 1 and rows[0]["n_readings"] == 2
+    assert rows[0]["serial_no"] == b.serial_no
+    assert dbmod.list_batteries(conn, family="LXT") == []
+    hist = dbmod.get_history(conn, b.serial_no)
+    assert [h["verdict"] for h in hist] == ["HEALTHY", "HEALTHY"]
+    gd = json.loads(hist[0]["gamme_data_json"])
+    assert gd["lock_flags"] == [0] * 7
+    assert json.loads(hist[0]["raw_frame_hex"])        # raw register fields kept
+    assert gamme.row_metrics(hist[0]) and gamme.detail_lines(hist[0])
+
+
+# ----------------------------------------------------------------- reset request, cleared
+def test_false_lockout_reset_clears_then_history_shows_before_and_after(rig):
+    dev, ser, bridge, gamme, conn, *_ = rig("pack3", outcome="clears")
+    b = gamme.read(bridge)
+    assert gamme.verdict(b) == Verdict.REPAIRABLE
+    _save(conn, gamme, b, "2026-12-10T10:00:00")
+    reads_before = len(dev.bus_reads)
+    offer = gamme.bridge_repair_offer(bridge, b)
+    assert offer.ready and offer.confirm_text
+    assert dev.writes == 0 and len(dev.bus_reads) == reads_before   # the probe is read-only
+
+    out = gamme.bridge_repair_run(bridge)
+    assert out.kind == "green" and out.reread
+    assert dev.writes == 1
+    armed = [(f, to) for f, to in ser.writes if f == protocol.reset_frame()]
+    assert len(armed) == 1                                     # sent once, never resent
+    assert armed[0][1] == protocol.RESET_TIMEOUT_S             # long timeout for the run only
+    assert ser.timeout == 1.0                                  # restored afterwards
+
+    after = gamme.read(bridge)
+    assert gamme.verdict(after) == Verdict.HEALTHY
+    assert not any(after.lock_flags)
+    _save(conn, gamme, after, "2026-12-10T10:02:00")
+    assert [v for _, v in dbmod.verdict_series(conn, b.serial_no)] == ["REPAIRABLE", "HEALTHY"]
+    # A second offer on the cleared pack is not active: nothing left to clear.
+    assert not gamme.bridge_repair_offer(bridge, after).ready
+
+
+def test_the_device_refuses_a_second_write_inside_its_cooldown(rig):
+    dev, ser, bridge, gamme, *_ = rig("pack8a", outcome="clears")
+    b = gamme.read(bridge)
+    assert gamme.bridge_repair_offer(bridge, b).ready          # POSSIBLE
+    gamme.bridge_repair_run(bridge)
+    dev.attach(PACKS["pack6"])                                 # next locked pack, same board
+    dev.clock_ctl.t += 10
+    b6 = gamme.read(bridge)
+    assert gamme.bridge_repair_offer(bridge, b6).ready         # the Desk would offer it...
+    out = gamme.bridge_repair_run(bridge)                      # ...the device says no
+    assert out.kind == "amber" and not out.reread
+    assert dev.writes == 1
+    dev.clock_ctl.t += COOLDOWN_S
+    assert gamme.bridge_repair_run(bridge).kind == "green"
+    assert dev.writes == 2
+
+
+# ---------------------------------------------------------------- reset request, re-locks
+def test_a_lock_that_survives_is_a_fault_for_the_session_on_both_sides(rig):
+    dev, ser, bridge, gamme, conn, *_ = rig("pack6", outcome="survives")
+    b = gamme.read(bridge)
+    assert gamme.verdict(b) == Verdict.REPAIRABLE
+    out = gamme.bridge_repair_run(bridge)
+    assert out.kind == "red"
+    again = gamme.read(bridge)
+    assert gamme.verdict(again) == Verdict.REAL_FAULT          # Desk mirrors the device memory
+    assert not gamme.bridge_repair_offer(bridge, again).ready
+    dev.clock_ctl.t += COOLDOWN_S * 10
+    assert gamme.bridge_repair_run(bridge).kind == "amber"     # device: refused until reboot
+    assert dev.writes == 1
+    dev.reboot()
+    assert gamme.bridge_repair_run(bridge).kind == "red"       # a power cycle forgets it
+    assert dev.writes == 2
+
+
+def test_written_then_mute_is_outcome_unknown_and_asks_for_a_reread(rig):
+    dev, ser, bridge, gamme, *_ = rig("pack3", outcome="mute")
+    gamme.read(bridge)
+    out = gamme.bridge_repair_run(bridge)
+    assert out.kind == "amber" and out.reread
+    assert not gamme.is_valid(gamme.read(bridge))
+
+
+# ------------------------------------------------------- the device owns the unlock gate
+@pytest.mark.parametrize("name", [n for n, p in PACKS.items()
+                                  if p["expect"]["reset"] in ("NONE", "FUTILE")])
+def test_the_device_gate_refuses_what_it_rates_none_or_futile(rig, name):
+    """Even when the Desk is bypassed (the button is inactive for these), an armed request writes
+    nothing: the gate is the device's."""
+    dev, ser, bridge, gamme, *_ = rig(name)
+    b = gamme.read(bridge)
+    if b.valid:
+        assert not gamme.bridge_repair_offer(bridge, b).ready
+    r = protocol.reset_lockout(bridge)
+    assert not r.written and dev.writes == 0
+    locked = any(int(x, 16) for x in PACKS[name]["expect"]["lock"].split(","))
+    assert r.status == (protocol.ResetStatus.BAD_REQUEST if locked else protocol.ResetStatus.NOTHING)
+
+
+def test_a_disabled_build_leaves_the_button_inactive_and_writes_nothing(rig):
+    dev, ser, bridge, gamme, *_ = rig("pack3", reset_enabled=False)
+    b = gamme.read(bridge)
+    offer = gamme.bridge_repair_offer(bridge, b)
+    assert not offer.ready
+    assert gamme.bridge_repair_run(bridge).kind == "muted"
+    assert dev.writes == 0
+
+
+def test_a_pack_swapped_after_the_read_is_judged_by_the_device_on_its_own(rig):
+    """The request carries no identity: the device re-reads whatever pack is attached now."""
+    dev, ser, bridge, gamme, *_ = rig("pack3")
+    b = gamme.read(bridge)
+    assert gamme.bridge_repair_offer(bridge, b).ready
+    dev.attach(PACKS["pack1"])                                 # dead-cell pack plugged in instead
+    r = protocol.reset_lockout(bridge)
+    assert r.status == protocol.ResetStatus.BAD_REQUEST and dev.writes == 0
+
+
+# ----------------------------------------------------------------- framing, as bridge.cpp
+def _raw(dev, data):
+    dev.tx.clear()
+    dev.feed(bytes(data))
+    return bytes(dev.tx)
+
+
+def test_bridge_framing_edges():
+    dev = MockBslDevice(PACKS["pack2"])
+    assert _raw(dev, [0x55, 0x01, 0x00, 0x03, 0x01]) == bytes([1, 3, 1, 0, 0])   # junk resynced
+    assert _raw(dev, [0x01, 49, 0, 0x10] + [0] * 49) == b""                    # oversized: swallowed
+    assert _raw(dev, [0x01, 0x00, 0x00, 0x7E]) == bytes([0x7E, 0])             # unknown opcode
+    assert _raw(dev, [0x01, 0x01, 0x00, 0x10, 0x03]) == bytes([0x10, 1, 0xFF]) # 0x10 wrong length
+    assert _raw(dev, list(protocol.register_frame(1012))) == bytes([0x10, 1, 0xFF])
+    assert dev.bus_reads == [] and dev.wakes == 0                              # R1012 never reaches the bus
+    assert _raw(dev, [0x01, 0x01, 0x00, 0x11, 0x42]) == bytes([0x11, 4, RS_BAD_REQUEST, 0, 0, 0])
+    assert dev.writes == 0
+
+
+def test_the_serial_bridge_reports_a_mute_device_as_a_bridge_error(monkeypatch):
+    class Dead(FakeSerial):
+        def write(self, data):
+            self.writes.append((bytes(data), self.timeout))
+            return len(data)
+    ser = Dead(MockBslDevice(PACKS["pack2"]))
+    monkeypatch.setattr(serial, "Serial", lambda: ser)
+    bridge = SerialBridge("COM-MOCK")
+    with pytest.raises(BridgeError):
+        contractmod.read_version(bridge)
+    assert contractmod.read_contract(bridge) == (None, None, None)
+
+
+# ------------------------------------------------------------------ fixture pinned to v1.0.0
+FW_DIR = os.environ.get("FW_DIR", os.path.join(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))), "PocketOBI-BSL"))
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(FW_DIR, ".git")),
+                    reason="no PocketOBI-BSL checkout next to PackScope")
+def test_the_fixture_is_the_firmware_packs_json_at_the_tag():
+    try:
+        fw = subprocess.run(["git", "-C", FW_DIR, "show", f"{FIRMWARE_TAG}:tools/hostsim/packs.json"],
+                            capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip(f"tag {FIRMWARE_TAG} not in {FW_DIR}")
+    with open(FIXTURE, "rb") as fh:
+        assert json.loads(fh.read()) == json.loads(fw)

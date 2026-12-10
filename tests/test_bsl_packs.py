@@ -1,10 +1,11 @@
-"""HiKOKI decode + verdict on eight real packs read on the bench.
+"""HiKOKI decode + verdict on the bench packs (and two synthetic threshold pins).
 
 The register frames and the expected results live in the firmware tree
 (PocketOBI-BSL/tools/hostsim/packs.json), which also runs the firmware's own decode on them
 (test_packs.py there). This test runs PackScope's side against the same 'expect' blocks, so a decode
-or verdict change on either side is caught on real packs. Skipped when the firmware tree is not a
-sibling of this checkout (FW_DIR overrides the path).
+or verdict change on either side is caught on real packs. It reads the firmware tree when it is a
+sibling of this checkout (FW_DIR overrides the path), else the copy pinned at the firmware's release
+tag in fixtures/ (CI has no firmware tree; test_e2e_bsl.py checks the copy against the tag).
 """
 import json
 import os
@@ -17,9 +18,8 @@ from packscope.gammes.hikoki.decode import decode_all
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FW_DIR = os.environ.get("FW_DIR", os.path.join(os.path.dirname(ROOT), "PocketOBI-BSL"))
 FIXTURE = os.path.join(FW_DIR, "tools", "hostsim", "packs.json")
-
 if not os.path.isfile(FIXTURE):
-    pytest.skip("no %s" % FIXTURE, allow_module_level=True)
+    FIXTURE = os.path.join(ROOT, "tests", "fixtures", "bsl_packs_v1.0.0.json")
 
 PACKS = json.load(open(FIXTURE, encoding="utf-8"))["packs"]
 
