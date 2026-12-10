@@ -11,7 +11,7 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from .. import db as dbmod
-from ..gammes.makita import protocol
+from ..gammes.makita import decode, protocol
 from ..i18n import t
 from ..gammes.makita.models import HwFault
 from ..core.verdict import Verdict
@@ -29,10 +29,11 @@ def _card(master):
     return ctk.CTkFrame(master, fg_color=theme.PANEL, corner_radius=12)
 
 
-def proceed_allowed(hw_fault: bool, has_lock_causes: bool) -> bool:
-    """Unlock gate, mirroring the firmware REPAIR_DIAG step (D49): never with a
-    hardware fault, and only when the frame has decoded lock causes. No override."""
-    return not hw_fault and has_lock_causes
+def proceed_allowed(hw_fault: bool, has_lock_causes: bool, frame_ok: bool = True) -> bool:
+    """Unlock gate, mirroring the firmware REPAIR_DIAG step (D49, unlockGate() in PocketOBI 2.9.2):
+    never with a hardware fault, only when the frame has decoded lock causes, and never on a
+    frame that was not read whole (frame_intact). No override."""
+    return not hw_fault and has_lock_causes and frame_ok
 
 
 class RepairFrame(ctk.CTkFrame):
@@ -225,7 +226,15 @@ class RepairFrame(ctk.CTkFrame):
         self._gate_hw = d["hw_fault"] != HwFault.NONE
         # A 14.4 V pack is read-only (#28): no lock to proceed with, whatever it reports.
         self._gate_has_lock = d["lock_causes"] != 0 and not r.read_only
+        # A frame not read whole is never written (M1): read the pack again, as the device's
+        # COMM_ERROR screen asks. Judged last, as the firmware's unlockGate().
+        self._gate_frame = r.is_f0513 or decode.frame_intact(r.msg)
         row = 7
+        if not self._gate_hw and self._gate_has_lock and not self._gate_frame:
+            ctk.CTkLabel(content, text=t("S_RETRY_REINSERT"), font=self.app.f_small,
+                         text_color=theme.AMBER).grid(
+                row=row, column=0, columnspan=2, sticky="w", padx=16, pady=(8, 4))
+            row += 1
         if self._gate_hw or not self._gate_has_lock:
             hint_col = (theme.AMBER if r.read_only else
                         theme.RED if self._gate_hw else theme.MUTED)
@@ -246,7 +255,7 @@ class RepairFrame(ctk.CTkFrame):
         self._refresh_next()
 
     def _refresh_next(self):
-        allow = proceed_allowed(self._gate_hw, self._gate_has_lock)
+        allow = proceed_allowed(self._gate_hw, self._gate_has_lock, self._gate_frame)
         self.next_btn.configure(state="normal" if allow else "disabled")
 
     def _to_unlock(self):
@@ -297,7 +306,8 @@ class RepairFrame(ctk.CTkFrame):
             self.unlock_btn.configure(state="normal", text=t("DESK_RPR_UNLOCK_NOW"))
             self.status.configure(text=t("DESK_RPR_UNLOCK_FAILED", exc), text_color=theme.RED)
 
-        self.app.run_async(lambda: protocol.unlock(self.app.bridge), done, err)
+        diagnosed = self.before
+        self.app.run_async(lambda: protocol.unlock(self.app.bridge, diagnosed), done, err)
 
     # ------------------------------------------------------------------ step 4
     def _step_confirm(self):

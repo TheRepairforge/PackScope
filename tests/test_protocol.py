@@ -282,7 +282,7 @@ def test_bl14_locked_is_stated_never_unlocked():
     assert verdict_key(v, r.read_only) == "S_LOCKEDV" and verdict_label(v, True) == "LOCKED"
     bridge.sent.clear()
     with pytest.raises(protocol.BridgeError):
-        protocol.unlock(bridge)
+        protocol.unlock(bridge, r)
     assert protocol.ARM_CMD not in bridge.sent and protocol.RESET_ERROR_CMD not in bridge.sent
 
 

@@ -139,7 +139,7 @@ def _frame_write_cmd(frame32: bytes) -> bytes:
     return bytes([0x01, 34, 8, 0x33, 0x0F, 0x00]) + bytes(frame32[:32])
 
 
-def unlock(bridge: BridgeClient) -> Reading:
+def unlock(bridge: BridgeClient, diagnosed: Reading) -> Reading:
     """Clear a charger lock (frame repair) and return a fresh post-unlock reading.
 
     Clean-room reimplementation of the device unlockRepair() using the same
@@ -151,16 +151,33 @@ def unlock(bridge: BridgeClient) -> Reading:
     explicit bus power-cycle so the BMS commits to flash; over the bridge we rely
     on the per-command ENABLE toggling instead. Validate on a KNOWN false-locked
     pack first. Only touches nybble 34 — never the failure code / status.
+
+    ``diagnosed`` is the reading the wizard diagnosed. The fresh read must be that pack (ROM id),
+    show no hardware fault, carry a whole frame, and that frame must equal the diagnosed one byte
+    for byte, or nothing is written (the device's checks before its write, PocketOBI 2.9.2;
+    2026-12-10 review P1, M1, M3).
     """
+    from .verdict import find_hardware_fault     # local: verdict imports decode, not protocol
+    from .models import HwFault
     r = read_all(bridge, extended=False)
     if not r.valid or r.is_f0513:
         raise BridgeError("no standard pack to unlock")
+    expected_rom = bytes(diagnosed.rom_id or b"") if diagnosed is not None else b""
+    if not expected_rom or bytes(r.rom_id) != expected_rom:
+        raise BridgeError("this is not the pack that was diagnosed: nothing written, read it again")
+    # The firmware's unlockGate() order (PocketOBI 2.9.2), on this fresh read.
+    if find_hardware_fault(r)[0] != HwFault.NONE:
+        raise BridgeError("the fresh read shows a hardware fault: nothing written, fix it first")
     if r.read_only:   # 14.4 V (4S): unlock not validated, never written to (#28)
         raise BridgeError("14.4 V pack: read-only, no unlock")
     # Same second gate as the firmware CONFIRM_UNLOCK step (D49): no decoded lock
     # cause on the fresh read -> nothing to repair, nothing is written.
     if decode.lock_causes(r.msg) == 0:
         raise BridgeError("no lock cause on the pack: nothing to unlock")
+    # Byte 31 covers bytes 22-30 only: the fresh frame must also equal the diagnosed one, so a
+    # hole in bytes 0-21 on either read is never written with fresh checksums.
+    if not decode.frame_intact(r.msg) or bytes(r.msg[:32]) != bytes((diagnosed.msg or b"")[:32]):
+        raise BridgeError("the pack's data frame was not read whole: nothing written, read it again")
 
     repaired = decode.build_repaired_frame(r.msg)
     # Writes go out once (retries=0, the BridgeClient contract): a resend after a lost

@@ -29,6 +29,8 @@ def _seal(m: bytearray) -> None:
     _set_nyb(m, 41, decode.cs_calc(m, 0, 15))
     _set_nyb(m, 42, decode.cs_calc(m, 16, 31))
     _set_nyb(m, 43, decode.cs_calc(m, 32, 40))
+    _set_nyb(m, 62, decode.cs_calc(m, 44, 47))   # CS3, byte 31 low: a real frame carries it
+    _set_nyb(m, 63, decode.cs_calc(m, 48, 61))   # CS4, byte 31 high
 
 
 def _live(pack_mv: int, cells_mv, t1_raw: int, t2_raw: int) -> bytes:

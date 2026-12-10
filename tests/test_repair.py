@@ -48,7 +48,7 @@ def test_unlock_issues_the_repair_sequence():
     b = demo.false_lock()
     before = protocol.read_all(b, extended=False)
     b.sent.clear()
-    after = protocol.unlock(b)
+    after = protocol.unlock(b, before)
 
     assert protocol.ARM_CMD in b.sent
     assert protocol.STORE_CMD in b.sent
@@ -117,9 +117,10 @@ def test_gate_refuses_a_hardware_fault_even_with_a_lock():
 def test_unlock_writes_nothing_without_lock_causes():
     # Second gate, like the firmware CONFIRM_UNLOCK step: no cause -> no write.
     b = demo.latched()
+    diagnosed = protocol.read_all(b, extended=False)
     b.sent.clear()
     try:
-        protocol.unlock(b)
+        protocol.unlock(b, diagnosed)
     except BridgeError:
         pass
     else:

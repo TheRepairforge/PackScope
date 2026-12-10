@@ -67,6 +67,22 @@ def lock_causes(frame: Sequence[int]) -> int:
     return c
 
 
+def frame_intact(frame: Sequence[int]) -> bool:
+    """True when a 0x33 frame was read whole: 32 bytes, bytes 30-31 not both 0xFF, and byte 31
+    holds CS3 (low nybble, the sum of nybbles 44-47) and CS4 (high nybble, nybbles 48-61),
+    PROTOCOL_LXT §6. The unlock never rewrites byte 31, so a frame that fails it (e.g. a tail
+    trailing to 0xFF on a marginal pack) is never written back: the repaired copy would carry the
+    bad bytes over the thresholds and the cycle count. The FF FF clause refuses such a tail even
+    when its sums happen to match. A WRITE gate only: the read, the classification and the verdict
+    do not use it (PocketOBI 2.9.2 frameIntact(), same rule; 2026-12-10 review M1)."""
+    if len(frame) < 32:
+        return False
+    if frame[30] == 0xFF and frame[31] == 0xFF:
+        return False
+    return (nyb_get(frame, 62) == cs_calc(frame, 44, 47)
+            and nyb_get(frame, 63) == cs_calc(frame, 48, 61))
+
+
 def nyb_set(d: bytearray, n: int, v: int) -> None:
     """Write 4-bit nybble ``n`` into a byte buffer (ino: nybSet)."""
     v &= 0x0F

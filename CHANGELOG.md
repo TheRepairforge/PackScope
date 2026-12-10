@@ -9,6 +9,19 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.0.1] - 2026-12-10
+
+Safety fix for the Makita unlock, released with PocketOBI 2.9.2.
+
+### Fixed
+- **Unlock writes only to the battery you diagnosed.** Right before writing, PackScope reads the
+  battery again. It now refuses, and writes nothing, if a different battery is attached, if that
+  read shows a hardware fault (a weak or dead cell group, a broken sense wire, a pinned temperature
+  sensor, a large imbalance), or if the battery's data was not read completely or differs from the diagnosis. Before, a battery
+  swapped in after the diagnosis could be unlocked, and on a battery that answered only part of its
+  data the write could damage that data. Re-read the battery and start the repair again. The repair
+  wizard also stops at the diagnosis when the data came back incomplete, and asks for a new read.
+
 ## [2.0.0] - 2026-12-04
 
 First public release of the v2 line: one app for several battery brands, starting with

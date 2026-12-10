@@ -6,4 +6,4 @@ historizes every reading locally in SQLite. One "gamme" package per battery fami
 (see docs/ARCHITECTURE.md).
 """
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
