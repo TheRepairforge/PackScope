@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from .models import CELL_V_IMPLAUS, Reading, f32, pack_v_out_of_range
+from .models import CELL_V_IMPLAUS, TEMP_RAW_MAX, TEMP_RAW_MIN, Reading, f32, pack_v_out_of_range
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +242,11 @@ def f0513_model_string(byte1: int, byte2: int) -> str:
 # ---------------------------------------------------------------------------
 # Live data (READ_DATA_CMD) -> readLiveData(), standard path.
 # ---------------------------------------------------------------------------
+def temp_raw_answered(raw: int) -> bool:
+    """A temperature word that can be a reading at all (ino: tempRawAnswered, #94 M2)."""
+    return TEMP_RAW_MIN <= raw <= TEMP_RAW_MAX
+
+
 def apply_live_standard(r: Reading, payload: Sequence[int]) -> None:
     """Decode the standard live-data payload into ``r`` (ino: readLiveData, standard path)."""
     p = payload
@@ -252,15 +257,16 @@ def apply_live_standard(r: Reading, payload: Sequence[int]) -> None:
     # rejects it as no read (ino: readLiveData, #54), and so does the pack window (< 5 V, > 22 V).
     if any(c > CELL_V_IMPLAUS for c in r.cell) or pack_v_out_of_range(r):
         r.valid = False
-    # Same for the temperatures (#94 M2): a reply whose tail did not answer carries 0xFFFF in a
-    # sensor word (6280 C). A dropped tail, not a thermistor fault (ino: readLiveData).
-    if le16(p, 14) == 0xFFFF or le16(p, 16) == 0xFFFF:
+    # Same for the temperatures (#94 M2): a reply whose tail did not answer carries 0xFFFF (6280 C)
+    # or a word trending to it, a missed answer 00 00. Not a thermistor fault (ino: readLiveData).
+    if not temp_raw_answered(le16(p, 14)) or not temp_raw_answered(le16(p, 16)):
         r.valid = False
     # Temperature is 1/10 K: T_C = raw/10 - 273.15 (ino: readLiveData). Confirmed on
     # real packs; a dead thermistor pins near raw 2430 (= -30 C).
     r.temp_cell = f32(le16(p, 14) / 10.0 - 273.15)     # float, as bat.tempCell
     r.temp_mosfet = f32(le16(p, 16) / 10.0 - 273.15)
     r.board_temp_valid = True         # D7 path exposes both sensors (ino: readLiveData)
+    r.temp_cell_valid = True          # both words checked above
 
 
 def apply_live_f0513(r: Reading, cells_raw: Sequence[int], temp_raw: int) -> None:
@@ -294,10 +300,13 @@ def apply_live_f0513(r: Reading, cells_raw: Sequence[int], temp_raw: int) -> Non
     if pack_v_out_of_range(r):         # < 5 V or > 22 V, as the firmware's readAllData (#54)
         r.valid = False
     r.cell_diff = f32(max(r.cell) - min(r.cell))
-    # An unanswered temperature read is 0xFFFF, 6280 C (#94 M2): no read, never a thermistor
-    # fault (ino: readF0513Cells returns false).
-    if temp_raw == 0xFFFF:
+    # An unanswered temperature word (#94 M2, see TEMP_RAW_MIN): for a standard pack that fell
+    # back here thermistor_fault() judges it, so the read is rejected. On a genuine F0513 pack
+    # the temperature gates nothing: keep the read, temperature unknown (ino: readF0513Cells).
+    answered = temp_raw_answered(temp_raw)
+    if not answered and not r.is_f0513:
         r.valid = False
+    r.temp_cell_valid = answered
     # Same 1/10 K encoding as the standard path (ino: readF0513Cells). Confirmed on a
     # real F0513 pack (raw 2972 -> 24 C; a /100 decode gives an implausible 29.7 C).
     r.temp_cell = f32(temp_raw / 10.0 - 273.15)

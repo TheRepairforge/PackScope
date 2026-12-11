@@ -111,7 +111,8 @@ class MakitaLxt(Gamme):
             Metric(t("DESK_CYCLES"), str(r.charge_count)),
             wear("S_OVERDISCHARGE", r.od_event_count),
             wear("S_OVERLOAD", r.ol_event_count),
-            Metric(t("DESK_CELL_TEMP"), fmt_temp(r.temp_cell, unit), tc_kind),
+            (Metric(t("DESK_CELL_TEMP"), fmt_temp(r.temp_cell, unit), tc_kind) if r.temp_cell_valid
+             else Metric(t("DESK_CELL_TEMP"), "—", "muted")),   # unanswered on an F0513 pack (#94 M2)
             tboard, tspread,
         ], columns=3)
 
@@ -143,7 +144,7 @@ class MakitaLxt(Gamme):
             "command_version": r.command_version, "cycle_count": r.charge_count,
             "pack_voltage_mv": int(round(r.pack_voltage * 1000)),
             "cell_voltages_mv": json.dumps([int(round(c * 1000)) for c in r.cell]),
-            "temp1_c": r.temp_cell, "temp1_fault": t1_fault,
+            "temp1_c": r.temp_cell if r.temp_cell_valid else None, "temp1_fault": t1_fault,
             "temp2_c": r.temp_mosfet, "temp2_fault": t2_fault,
             "locked": 1 if r.locked else 0, "charger_locked": 1 if r.charger_locked else 0,
             "error_code": r.error_code, "capacity_ah": r.capacity_ah,

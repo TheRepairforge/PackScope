@@ -53,6 +53,11 @@ def pack_v_out_of_range(r: "Reading") -> bool:
     return r.pack_voltage < 5.0 or r.pack_voltage > f32(len(r.cell) * f32(PACK_V_IMPLAUS_PER_CELL))
 
 
+# Raw temperature word (0.1 K) that can be a reading at all (#94 M2, firmware TEMP_RAW_MIN/MAX):
+# -100 C .. +250 C. Outside it the word was not answered (0xFFFF, a tail trending to 0xFF, a
+# missed 00 00): no read, never a thermistor verdict. A dead sensor pins near -30 C or ~99 C.
+TEMP_RAW_MIN = 1732
+TEMP_RAW_MAX = 5232
 TEMP_MIN_PLAUS = -20.0  # plausible temperature window, low end
 TEMP_MAX_PLAUS = 80.0   # plausible temperature window, high end
 TEMP_SPREAD_BAD = 10.0  # two in-range sensors disagreeing by more => suspect NTC
@@ -120,6 +125,7 @@ class Reading:
     temp_cell: float = 0.0             # "Sensor 1", offset 14 (label unverified)
     temp_mosfet: float = -1.0          # "Sensor 2", offset 16 (-1 if unavailable)
     board_temp_valid: bool = False     # False = single-sensor read (F0513 cell path): ignore temp_mosfet
+    temp_cell_valid: bool = True       # False = a genuine F0513 pack whose temperature read did not answer (#94 M2)
 
     # --- extended (D4/D6), read only on standard packs ---
     ext_valid: bool = False

@@ -243,6 +243,50 @@ def test_f0513_unanswered_temperature_is_no_read():
     assert r.valid and abs(r.temp_cell - 24.05) < 0.1
 
 
+def test_temperature_word_outside_window_is_no_read():
+    """#94 M2 (firmware 49abc0f): a temperature word outside TEMP_RAW_MIN..MAX (1732..5232,
+    0.1 K = -100..+250 C) was not answered (a tail trending to 0xFF, a missed 00 00): no read,
+    on the D7 path and on a D7-silent standard pack's fallback. A dead sensor pinned at
+    -30 C (raw 2430) stays inside the window and is still a thermistor fault."""
+    from packscope.gammes.makita.decode import apply_live_f0513, apply_live_standard
+    cells = [3950, 3960, 3940, 3950, 3960]
+    for bad in (0, 1, 1731, 5233, 0xFDE8, 0xFFFE):
+        for t1, t2 in ((bad, 2981), (2981, bad)):
+            r = Reading(valid=True)
+            apply_live_standard(r, _live_payload(19760, cells, t1, t2))
+            assert not r.valid, (t1, t2)
+        r = Reading(valid=True)                       # command_version "": a fallback read
+        apply_live_f0513(r, cells, bad)
+        assert not r.valid, bad
+    for edge in (1732, 5232):                         # inside the window: a read
+        r = Reading(valid=True)
+        apply_live_standard(r, _live_payload(19760, cells, edge, 2981))
+        assert r.valid and r.temp_cell_valid, edge
+        r = Reading(valid=True)
+        apply_live_f0513(r, cells, edge)
+        assert r.valid and r.temp_cell_valid, edge
+    r = Reading(valid=True)
+    apply_live_standard(r, _live_payload(19760, cells, 2430, 2981))
+    assert r.valid and compute_verdict(r) == Verdict.REAL_FAULT
+
+
+def test_genuine_f0513_unanswered_temperature_keeps_the_read():
+    """#94 M2 (firmware 49abc0f): on a genuine F0513 pack the temperature gates nothing, so an
+    unanswered CC 52 word keeps the read with the temperature unknown (tempCellValid=false,
+    shown '--'), never 6280 C on screen or in the database."""
+    from packscope.gammes.makita import GAMME as MAKITA
+    from packscope.gammes.makita.decode import apply_live_f0513
+    for bad in (0xFFFF, 0, 5233):
+        r = Reading(valid=True, command_version="F0513", model="BL1830")
+        apply_live_f0513(r, [3950, 3960, 3940, 3950, 3960], bad)
+        assert r.valid and not r.temp_cell_valid, bad
+        assert compute_verdict(r) == Verdict.HEALTHY
+        assert MAKITA.to_row(r)["temp1_c"] is None
+    r = Reading(valid=True, command_version="F0513", model="BL1830")
+    apply_live_f0513(r, [3950, 3960, 3940, 3950, 3960], 2972)
+    assert r.temp_cell_valid and MAKITA.to_row(r)["temp1_c"] is not None
+
+
 def test_pack_upper_bound_22v():
     """#54: a pack field past 22 V (5S x 4.4 V, float) is no read; 22.000 V still reads."""
     from packscope.gammes.makita.decode import apply_live_f0513, apply_live_standard
