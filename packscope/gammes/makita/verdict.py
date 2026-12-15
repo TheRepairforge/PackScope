@@ -158,12 +158,14 @@ _VERDICT_LABEL = {
 }
 
 
-def verdict_label(v: Verdict, read_only: bool = False) -> str:
+def verdict_label(v: Verdict, read_only: bool = False, charger_locked: bool = True) -> str:
     """On-screen wording (English canonical), matching the firmware (verdictText).
     UI code should prefer ``i18n.t(verdict_key(v))`` for the translated word; this
     stays English for tests, the health card, and any non-localised caller."""
     if read_only and v == Verdict.REPAIRABLE:   # 14.4 V: the lock is stated, never offered (#28)
         return "LOCKED"
+    if v == Verdict.REPAIRABLE and not charger_locked:   # error flag only: Reset error (#50)
+        return "RESET ERROR"
     return _VERDICT_LABEL.get(v, "NO PACK")
 
 
@@ -179,11 +181,15 @@ _VERDICT_KEY = {
 }
 
 
-def verdict_key(v: Verdict, read_only: bool = False) -> str:
+def verdict_key(v: Verdict, read_only: bool = False, charger_locked: bool = True) -> str:
     """``read_only`` (a 14.4 V pack, #28): a charger lock reads LOCKED, not UNLOCK (firmware
-    verdictText with packReadOnly())."""
+    verdictText with packReadOnly()). ``charger_locked`` False on a REPAIRABLE pack = only the
+    BMS error flag is set: the word is RESET ERROR, the action that applies (firmware
+    verdictText, #50). Default True keeps UNLOCK where the lock state is unknown."""
     if read_only and v == Verdict.REPAIRABLE:
         return "S_LOCKEDV"
+    if v == Verdict.REPAIRABLE and not charger_locked:
+        return "S_RESET_ERR_V"
     return _VERDICT_KEY.get(v, "S_NO_PACK")
 
 

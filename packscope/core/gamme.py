@@ -82,9 +82,11 @@ class Gamme(ABC):
         ...
 
     @abstractmethod
-    def verdict_word(self, v: Verdict, model: str = "") -> str:
+    def verdict_word(self, v: Verdict, model: str = "", charger_locked: bool = True) -> str:
         """The gamme's on-screen word for a verdict, in the active language. ``model`` (the
-        stored model string) lets a gamme word it per pack, e.g. LXT 14.4 V reads LOCKED."""
+        stored model string) lets a gamme word it per pack, e.g. LXT 14.4 V reads LOCKED;
+        ``charger_locked`` (the stored flag) lets LXT read RESET ERROR when only the error
+        flag is set. A gamme without that split ignores it."""
 
     @abstractmethod
     def describe(self, reading: Any, ctx: ViewContext) -> ReadingView:

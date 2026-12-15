@@ -91,7 +91,7 @@ class RepairFrame(ctk.CTkFrame):
         temp = ("" if not r.board_temp_valid   # single-sensor read: no 2nd temp to spread against
                 else f"  ·  {t('DESK_TEMP_SPREAD')} {abs(r.temp_mosfet - r.temp_cell):.0f} °C")
         return (f"{r.model}  ·  {r.pack_voltage:.2f} V  ·  {t('DESK_CELL_SPREAD')} "
-                f"{r.cell_diff:.2f} V{temp}  ·  {lock}  ·  {t(verdict_key(v, r.read_only))}")
+                f"{r.cell_diff:.2f} V{temp}  ·  {lock}  ·  {t(verdict_key(v, r.read_only, r.charger_locked))}")
 
     def _need_bridge(self):
         if self.app.bridge is None:
@@ -178,7 +178,7 @@ class RepairFrame(ctk.CTkFrame):
                               border_width=1, border_color=col)
         banner.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=8)
         banner.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(banner, text=t(verdict_key(v, r.read_only)), font=self.app.f_body,
+        ctk.CTkLabel(banner, text=t(verdict_key(v, r.read_only, r.charger_locked)), font=self.app.f_body,
                      text_color=col).grid(row=0, column=0, sticky="w", padx=14, pady=10)
 
         # context toggle: was the pack just charged / used?

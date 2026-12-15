@@ -106,6 +106,20 @@ def test_false_lock_is_repairable():
     assert verdict_label(Verdict.REPAIRABLE) == "UNLOCK"
 
 
+def test_error_flag_only_reads_reset_error():
+    # #50: no charger lock, only the BMS error flag -> still REPAIRABLE (stored enum
+    # unchanged, D3), but the word names the action that applies: RESET ERROR, as the
+    # firmware's verdictText. A 14.4 V pack keeps LOCKED (#28).
+    from packscope.gammes.makita.verdict import verdict_key
+    r = make_reading([3.99] * 5, 25.0, 25.0, charger_locked=False, latched=False)
+    r.locked = True
+    assert compute_verdict(r) == Verdict.REPAIRABLE
+    assert verdict_label(Verdict.REPAIRABLE, charger_locked=r.charger_locked) == "RESET ERROR"
+    assert verdict_key(Verdict.REPAIRABLE, False, False) == "S_RESET_ERR_V"
+    assert verdict_key(Verdict.REPAIRABLE, True, False) == "S_LOCKEDV"
+    assert verdict_key(Verdict.REPAIRABLE, False, True) == "S_UNLOCK"
+
+
 def test_lock_plus_marker_is_repairable():
     # D24: the retired marker no longer wins over the lock. A locked pack with the D6
     # marker set reads REPAIRABLE (the lock drives it), not SUSPECT.

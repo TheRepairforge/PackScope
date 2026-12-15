@@ -239,7 +239,8 @@ class HistoryFrame(ctk.CTkFrame):
         return registry.by_key(row["gamme"]) or registry.by_id(1)
 
     def _word(self, row, v):
-        return self._gamme_of(row).verdict_word(v, row["model"] or "")
+        cl = row["charger_locked"]   # None on a row without the flag: keep the UNLOCK word
+        return self._gamme_of(row).verdict_word(v, row["model"] or "", True if cl is None else bool(cl))
 
     def _select(self, serial):
         self.selected_serial = serial

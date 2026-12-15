@@ -23,7 +23,7 @@ _VCOL = {"HEALTHY": "#1a8f5a", "REPAIRABLE": "#b8860b", "SUSPECT": "#d1561a",
          "REAL_FAULT": "#c23b3b", "UNKNOWN": "#666"}
 
 
-def _verdict_word_en(gamme_key, verdict, model=""):
+def _verdict_word_en(gamme_key, verdict, model="", charger_locked=True):
     """English word of a stored verdict, in the gamme's own wording (the card is English)."""
     g = registry.by_key(gamme_key)
     if g is None or verdict not in Verdict.__members__:
@@ -31,7 +31,7 @@ def _verdict_word_en(gamme_key, verdict, model=""):
     prev = i18n.current()
     i18n.set_language("en")
     try:
-        return g.verdict_word(Verdict(verdict), model or "")
+        return g.verdict_word(Verdict(verdict), model or "", charger_locked)
     finally:
         i18n.set_language(prev)
 
@@ -56,7 +56,8 @@ def build_html(conn, serial_no: str, generated_at: Optional[str] = None,
     gen = generated_at or datetime.now().isoformat(timespec="minutes")
 
     verdict = latest["verdict"] or "UNKNOWN"
-    vlabel = _verdict_word_en(latest["gamme"], verdict, latest["model"])
+    cl = latest["charger_locked"]   # None on an old row: keep UNLOCK
+    vlabel = _verdict_word_en(latest["gamme"], verdict, latest["model"], True if cl is None else bool(cl))
     vcol = _VCOL.get(verdict, "#666")
     alias = (bat["alias"] if bat and bat["alias"] else "") or latest["model"] or "?"
     owner = (bat["owner"] if bat else "") or "—"

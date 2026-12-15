@@ -9,6 +9,17 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.0.2] - 2026-12-15
+
+Released with PocketOBI 2.10.0, for the same verdict word on the device and on the PC.
+
+### Changed
+- **Makita: a battery with only the BMS error flag set now reads RESET ERROR, not UNLOCK** (#50): UNLOCK when
+  the charger lock is set, RESET ERROR when the lock is already gone and only the error flag is left (clear it
+  with the device's Tools > Reset error). Before, a battery that had just been unlocked could still read UNLOCK
+  and look locked. The stored verdict does not change; a history row saved without the lock flag keeps UNLOCK.
+  The new word in Polish, Russian and Vietnamese is ours, to be checked.
+
 ## [2.0.1] - 2026-12-10
 
 Safety fix for the Makita unlock, released with PocketOBI 2.9.2.

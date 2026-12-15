@@ -59,13 +59,14 @@ class MakitaLxt(Gamme):
     def verdict(self, reading: Reading) -> Verdict:
         return compute_verdict(reading)
 
-    def verdict_word(self, v: Verdict, model: str = "") -> str:
-        return t(verdict_key(v, is_14v_model(model)))   # 14.4 V: LOCKED, not UNLOCK (#28)
+    def verdict_word(self, v: Verdict, model: str = "", charger_locked: bool = True) -> str:
+        # 14.4 V: LOCKED, not UNLOCK (#28); error flag only: RESET ERROR (#50)
+        return t(verdict_key(v, is_14v_model(model), charger_locked))
 
     # ---- view ----------------------------------------------------------------------
     def describe(self, r: Reading, ctx: ViewContext) -> ReadingView:
         v = compute_verdict(r)
-        label = t(verdict_key(v, r.read_only))
+        label = t(verdict_key(v, r.read_only, r.charger_locked))
 
         # Our own cycle-based health estimate (not the BMS gauge). F0513 reports no cycles.
         if r.is_f0513:

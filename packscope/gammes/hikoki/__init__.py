@@ -143,7 +143,7 @@ class HikokiMv(Gamme):
     def verdict(self, reading: MVBatteryData) -> Verdict:
         return compute_verdict(reading)
 
-    def verdict_word(self, v: Verdict, model: str = "") -> str:
+    def verdict_word(self, v: Verdict, model: str = "", charger_locked: bool = True) -> str:
         key = _VERDICT_LABEL_KEY.get(v)
         return t(key) if key else v.value.replace("_", " ")
 
