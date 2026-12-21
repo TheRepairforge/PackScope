@@ -16,7 +16,7 @@
 
 ---
 
-Companion PC app for [PocketOBI](https://github.com/TheRepairforge/PocketOBI) — the standalone Makita LXT
+Companion PC/Mac/linux app for [PocketOBI](https://github.com/TheRepairforge/PocketOBI) — the standalone Makita LXT
 battery reader by The Repair Forge — and for [PocketOBI-BSL](https://github.com/TheRepairforge/PocketOBI-BSL),
 its HiKOKI MultiVolt counterpart. PackScope reads a pack **through the
 device in USB-serial bridge mode**, reuses the firmware's own
