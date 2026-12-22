@@ -1,4 +1,4 @@
-"""Generate the Desk's Asia catalogs (ja, ko, zh, zh_tw, vi), Polish and Russian next to the EN/FR/DE/ES ones.
+"""Generate the Desk's Asia catalogs (ja, ko, zh, zh_tw, vi), Polish, Russian and Bulgarian next to the EN/FR/DE/ES ones.
 
 The EU catalogs come from the firmware STRTAB (`gen_locales.py`). The firmware's Asia
 languages live in separate one-column tables (`PocketOBI/strings_<lang>.h`, `STRTAB_<LANG>[]`,
@@ -33,7 +33,7 @@ sys.path.insert(0, str(_HERE))
 from gen_locales import DEFAULT_OUT, _c_string_literals  # noqa: E402
 
 # Desk language code -> firmware header suffix / array suffix.
-ASIA = {"ja": "JA", "ko": "KO", "zh": "ZH", "zh_tw": "ZH_TW", "vi": "VI", "pl": "PL", "ru": "RU"}
+ASIA = {"ja": "JA", "ko": "KO", "zh": "ZH", "zh_tw": "ZH_TW", "vi": "VI", "pl": "PL", "ru": "RU", "bg": "BG"}
 DEFAULT_FW = _HERE.parent.parent / "PocketOBI"
 _PH = re.compile(r"%[-0-9.]*[dsfX]|\{[a-z_]+(?::[^}]*)?\}")
 
@@ -79,9 +79,10 @@ def main() -> int:
     ap.add_argument("--overwrite", action="store_true", help="reseed, discarding hand edits")
     args = ap.parse_args()
     from desk_strings_asia import ASIA as OVER        # noqa: E402
+    from desk_strings_bg import BG                    # noqa: E402
     from desk_strings_pl import PL                    # noqa: E402
     from desk_strings_ru import RU                    # noqa: E402
-    OVER = {**OVER, "pl": PL, "ru": RU}
+    OVER = {**OVER, "pl": PL, "ru": RU, "bg": BG}
 
     en = json.loads((args.out / "en.json").read_text(encoding="utf-8"))
     bad = 0

@@ -108,11 +108,11 @@ docs/            ARCHITECTURE.md (incl. how to check the UI)
 
 ## Translations
 
-PackScope is in English, French, German, Spanish, Polish, Russian, Japanese, Korean, Simplified Chinese,
+PackScope is in English, French, German, Spanish, Polish, Russian, Bulgarian, Japanese, Korean, Simplified Chinese,
 Traditional Chinese and Vietnamese; pick one in Settings. The wording it shares with the PocketOBI
 screen comes from the firmware: its Japanese was reviewed by a native speaker, its Chinese was
-written by native users, its Russian starts from a user's draft. The rest of the Asian text, the Polish
-(a user's draft completed by us), the Russian app-only text (ours) and the German and Spanish have not
+written by native users, its Russian starts from a user's draft, its Bulgarian was written by a user. The rest of the Asian text, the Polish
+(a user's draft completed by us), the Russian and Bulgarian app-only text (ours) and the German and Spanish have not
 been checked by a native speaker yet: corrections are welcome, see [docs/TRANSLATING.md](docs/TRANSLATING.md).
 
 ## License

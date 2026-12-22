@@ -9,6 +9,15 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+- **Bulgarian** (Settings > Language > Български), for Makita LXT and HiKOKI MultiVolt, the same languages as
+  the standard PocketOBI 2.10 and PocketOBI-BSL 1.1 builds. The words shared with the PocketOBI screen are
+  KoloTest's ([PocketOBI #46](https://github.com/TheRepairforge/PocketOBI/issues/46), thanks!); the app-only
+  text is our own translation using the same words, not checked by a native speaker yet: corrections are
+  welcome. HiKOKI tool categories and error names stay in English, as in every language of the app.
+
 ## [2.0.2] - 2026-12-15
 
 Released with PocketOBI 2.10.0, for the same verdict word on the device and on the PC.

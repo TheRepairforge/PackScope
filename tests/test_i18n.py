@@ -144,6 +144,24 @@ def test_russian_shares_the_device_words():
     i18n.set_language("en")
 
 
+def test_bulgarian_shares_the_device_words():
+    # S_* from the firmware's Bulgarian column (PocketOBI 2.10.0, PocketOBI #46); the Desk text names
+    # the device menus as the device does ("Инструменти › Връзка с PC").
+    i18n.set_language("bg")
+    assert i18n.t("S_PC_BRIDGE") == "Връзка с PC"
+    assert "Инструменти › Връзка с PC" in i18n.t("DESK_CONN_TIP")
+    assert i18n.t("S_BRIDGE_BOOT") in i18n.t("DESK_CONN_TIP")
+    i18n.set_language("en")
+
+
+def test_bulgarian_desk_text_is_complete():
+    # Every Desk-only key has its own Bulgarian entry; none silently falls back to English.
+    import sys
+    sys.path.insert(0, str(Path(i18n.__file__).resolve().parents[1] / "tools"))
+    from desk_strings_bg import BG
+    assert {k for k in _cat("en") if not k.startswith("S_")} <= set(BG) <= set(_cat("en"))
+
+
 def test_placeholders_match_english_in_every_language():
     import re
     ph = re.compile(r"%[-0-9.]*[dsfX]|\{[a-z_]+(?::[^}]*)?\}")
