@@ -20,6 +20,13 @@ shared protocol, decode offsets, or verdict thresholds.
   **LXT 14.4V** (4 cells) or **LXT 18V** (5 cells) — instead of a bare "LXT ?". In lockstep with
   PocketOBI 2.10.3; the reading is unchanged for packs that give their model.
 
+### Fixed
+- **A healthy pack could show a temperature fault.** A temperature the pack did not answer (0xFF 0xFF, about
+  6280 °C, or 00 00, about -273 °C) was taken for a dead sensor. A temperature outside -100..+250 °C is now
+  treated as no read; a sensor that is really dead still shows as a fault. On the oldest packs (F0513), whose
+  temperature is never used for the verdict, it shows a dash instead of a number and is stored empty. Same
+  rule as PocketOBI 2.10.3.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added
