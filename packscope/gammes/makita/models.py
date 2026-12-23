@@ -77,8 +77,10 @@ class HwFault(str, Enum):
 
 
 def is_14v_model(model) -> bool:
-    """A 14.4 V LXT pack (4 cells) by its model string (firmware: strncmp(model, "BL14", 4))."""
-    return bool(model) and model.startswith("BL14")
+    """A 14.4 V LXT pack (4 cells) by its model string: a BL14xx model (firmware:
+    strncmp(model, "BL14", 4)), or the voltage-class label shown for a silent-model
+    14.4 V pack whose exact model cannot be read (#43)."""
+    return bool(model) and (model.startswith("BL14") or model == "LXT 14.4V")
 
 @dataclass
 class Reading:
@@ -93,6 +95,7 @@ class Reading:
     valid: bool = False
     model: str = ""
     command_version: str = ""          # "" = standard, "F0513" = older generation
+    cell_count_override: Optional[int] = None   # 4 when a silent-model pack is found 4S from its cells (#43)
     rom_id: bytes = b""                # 8-byte ROM ID
     msg: bytes = b""                   # raw 32-byte "battery message" frame
     raw_model: bytes = b""             # raw MODEL_CMD payload (kept for re-decode)
@@ -140,9 +143,12 @@ class Reading:
     def cell_count(self) -> int:
         """4 for a 14.4 V LXT pack (model BL14xx), else 5 (firmware readStaticInfo, #28).
 
-        A 4S pack answers like an 18 V pack and reports cell 5 as exactly 0. A silent
-        model ("LXT ?") stays 5S, so a 5S pack with a broken cell-5 sense line still reads
-        as one."""
+        A 4S pack answers like an 18 V pack. A silent model ("LXT ?") has no BL14xx string,
+        so it is found 4S from its cells instead (``cell_count_override``, set in
+        ``apply_live_f0513`` like the firmware readF0513Cells, #43); without that override a
+        5S pack with a broken cell-5 sense line still reads as 5S."""
+        if self.cell_count_override is not None:
+            return self.cell_count_override
         return 4 if is_14v_model(self.model) else 5
 
     @property

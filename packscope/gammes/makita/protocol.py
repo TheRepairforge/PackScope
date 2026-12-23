@@ -262,4 +262,14 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
         temp_raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
         decode.apply_live_f0513(r, cells_raw, temp_raw)
 
+    # A silent-model pack (#43) cannot give its exact model, but the cells can name its voltage class:
+    # "LXT 14.4V" (4S, a fifth reading that is not a cell) or "LXT 18V" (5S, five real cells) — the
+    # same labels the firmware shows (readAllData). Assert a class only when the cells prove it: a fifth
+    # cell near 0 is ambiguous (a 4S pack, or a 5S with a broken cell-5 sense line, D64), so it stays
+    # "LXT ?" and the sense-wire verdict still speaks. Display only, after a plausible read.
+    if r.valid and r.model == "LXT ?":
+        if r.cell_count == 4:
+            r.model = "LXT 14.4V"
+        elif r.cell[4] >= CELL_V_SENSE:
+            r.model = "LXT 18V"
     return r

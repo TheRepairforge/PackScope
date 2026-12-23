@@ -130,8 +130,9 @@ def test_read_all_bridge_noise_no_false_latched():
 
 
 def test_standard_pack_with_nonascii_model_is_identified_by_frame():
-    # #38: an old pack answers READ_MSG + live but returns non-ASCII to MODEL. It must
-    # stay on the standard path (model "LXT ?"), NOT fall into F0513 (which zeroes fields).
+    # #38: an old pack answers READ_MSG + live but returns non-ASCII to MODEL. It must stay on
+    # the standard path, NOT fall into F0513 (which zeroes fields). With five plausible cells it
+    # is a 5S pack: the silent model is labelled by its voltage class, "LXT 18V" (#43).
     bridge = FakeBridge()
     bridge.add(protocol.MODEL_CMD, b"\xff" * 16)                    # MODEL silent / non-ASCII
     bridge.add(protocol.READ_DATA_CMD, build_live(18490, [3698] * 5, 2972, 2982))
@@ -140,9 +141,57 @@ def test_standard_pack_with_nonascii_model_is_identified_by_frame():
     r = protocol.read_all(bridge)
 
     assert r.valid and not r.is_f0513
-    assert r.model == "LXT ?"
+    assert r.model == "LXT 18V" and r.cell_count == 5 and not r.read_only
     assert r.serial_no == "1301070211AA0102"
     assert r.pack_voltage == pytest.approx(18.490, abs=1e-3)
+
+
+def test_silent_model_4s_pack_read_as_14v():
+    # #43: a silent-model 14.4 V pack (BL1440): MODEL silent, D7 silent, and the F0513 cell set
+    # answers four plausible cells plus a fifth that is not a cell (~6.5 V on bench). It must read
+    # as 4S/read-only and be labelled "LXT 14.4V", like the firmware, NOT rejected or called a fault.
+    bridge = FakeBridge()
+    bridge.add(protocol.MODEL_CMD, b"\xff" * 16)                    # MODEL silent / non-ASCII
+    # READ_DATA_CMD unregistered -> D7 silent -> F0513 cell fallback.
+    bridge.add(protocol.READ_MSG_CMD, build_msg_resp("0F020103025F0081"))
+    for i, c in enumerate(protocol.F0513_VCELL_CMDS):
+        bridge.add(c, le([3628, 3629, 3630, 3632, 6506][i]))
+    bridge.add(protocol.F0513_TEMP_CMD, le(2972))
+
+    r = protocol.read_all(bridge)
+
+    assert r.valid and not r.is_f0513
+    assert r.model == "LXT 14.4V" and r.cell_count == 4 and r.read_only
+    assert r.pack_voltage == pytest.approx(14.519, abs=1e-3)   # 4 cells, fifth dropped
+    assert compute_verdict(r) != Verdict.REAL_FAULT
+
+
+def test_identified_5s_high_fifth_stays_rejected():
+    # Parity guard (firmware caseIdentified18vHighCell5): a high fifth cell on an IDENTIFIED pack
+    # (not a silent "LXT ?") is a sense-tap fault, never a 4S downgrade -> rejected read.
+    bridge = FakeBridge()
+    bridge.add(protocol.MODEL_CMD, b"BL1830B" + b"\x00" * 9)        # ASCII model -> not "LXT ?"
+    bridge.add(protocol.READ_MSG_CMD, build_msg_resp("1301070211AA0102"))
+    for i, c in enumerate(protocol.F0513_VCELL_CMDS):
+        bridge.add(c, le([3600, 3610, 3600, 3590, 7400][i]))       # D7 silent -> F0513 cells
+    bridge.add(protocol.F0513_TEMP_CMD, le(2972))
+
+    r = protocol.read_all(bridge)
+
+    assert not r.valid and r.cell_count == 5 and not r.read_only
+
+
+def test_silent_model_ambiguous_fifth_stays_question():
+    # #43/D64: a silent-model pack whose fifth cell reads ~0 is ambiguous — a 4S pack, or a 5S with
+    # a broken cell-5 sense line. PackScope must NOT assert "LXT 18V": the model stays "LXT ?".
+    bridge = FakeBridge()
+    bridge.add(protocol.MODEL_CMD, b"\xff" * 16)                    # MODEL silent / non-ASCII
+    bridge.add(protocol.READ_DATA_CMD, build_live(14800, [3700, 3710, 3700, 3690, 0], 2972, 2982))
+    bridge.add(protocol.READ_MSG_CMD, build_msg_resp("1301070211AA0102"))
+
+    r = protocol.read_all(bridge)
+
+    assert r.valid and r.model == "LXT ?" and r.cell_count == 5 and not r.read_only
 
 
 def test_d7_silent_standard_pack_falls_back_to_f0513_cells():

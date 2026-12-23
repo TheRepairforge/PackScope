@@ -266,7 +266,18 @@ def apply_live_f0513(r: Reading, cells_raw: Sequence[int], temp_raw: int) -> Non
     whose D7 read is silent. ``cells_raw`` is the 5 per-cell u16 values (mV),
     ``temp_raw`` the raw cell-temperature u16.
     """
-    r.cell = [f32(cells_raw[i] / 1000.0) for i in range(r.cell_count)]   # 4 on a 14.4 V pack (#28)
+    cells = [f32(cells_raw[i] / 1000.0) for i in range(5)]
+    # A silent-model pack leaves cell_count at 5, but a 14.4 V (4S) pack has no fifth cell: on a
+    # BL1440 (#43) its fifth F0513 reading is ~6.5 V, not a cell. Four plausible cells plus a fifth
+    # above a cell but well below a dropped read (0xFFFF-ish, 62-65 V) = a 4S pack: read it as one
+    # (read-only), exactly like the firmware readF0513Cells. Only for a silent model; an identified
+    # 5S pack (a BLxxxx F0513 model, or an ASCII BL18xx whose D7 fell back here) with a high fifth
+    # has a sense-tap fault and must stay a rejected read.
+    if (r.model == "LXT ?" and CELL_V_IMPLAUS < cells[4] < 10.0
+            and all(2.0 <= cells[i] <= CELL_V_IMPLAUS for i in range(4))):
+        r.cell_count_override = 4
+        cells[4] = 0.0
+    r.cell = cells[:r.cell_count]   # 4 on a 14.4 V pack (#28/#43)
     # A partial / mid-dropout read comes back 0xFFFF (65.5 V): a cell above 5 V means the
     # burst was not fully answered, and the firmware drops the whole reading (ino:
     # readF0513Cells returns false -> no pack). Without this the Desk called it REAL_FAULT.

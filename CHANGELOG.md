@@ -9,6 +9,17 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.1.1] - unreleased
+
+### Added
+- **14.4 V packs with no readable model now read, and all "LXT ?" packs show their voltage class**
+  (PocketOBI [#43](https://github.com/TheRepairforge/PocketOBI/issues/43) / #54, @yukonx). Some older
+  14.4 V packs (e.g. the BL1440) answer the main frame but return no model text; PackScope read them as
+  5-cell and rejected the reading. It now detects 4 cells from the cell data and reads them read-only, the
+  way the handheld does, and labels a pack whose exact model cannot be read by its voltage class —
+  **LXT 14.4V** (4 cells) or **LXT 18V** (5 cells) — instead of a bare "LXT ?". In lockstep with
+  PocketOBI 2.10.3; the reading is unchanged for packs that give their model.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added
