@@ -26,6 +26,9 @@ shared protocol, decode offsets, or verdict thresholds.
   treated as no read; a sensor that is really dead still shows as a fault. On the oldest packs (F0513), whose
   temperature is never used for the verdict, it shows a dash instead of a number and is stored empty. Same
   rule as PocketOBI 2.10.3.
+- **Repair: an unlock whose check read failed no longer says "Unlocked".** When the pack did not answer in full
+  right after the unlock, the last step could say "Unlocked." and saving the session failed. It now says "NOT
+  RE-READ", and the session is saved without a result: read the pack again to know.
 
 ## [2.1.0] - 2026-12-23
 

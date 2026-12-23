@@ -36,6 +36,32 @@ def proceed_allowed(hw_fault: bool, has_lock_causes: bool, frame_ok: bool = True
     return not hw_fault and has_lock_causes and frame_ok
 
 
+def unlock_outcome(after):
+    """(result string key, unlocked_ok) of the re-read after an unlock. A re-read that failed
+    verifies nothing, whatever its lock bits say: "not re-read", outcome None (firmware
+    unlockRepair() returns 0xFF there). Otherwise the AFTER verdict decides, not just the lock
+    bit: clearing the lock on a genuinely faulty pack is NOT a repair."""
+    if not after.valid:
+        return "S_W_NOT_REREAD", None
+    lock_cleared = not (after.locked or after.charger_locked)
+    key = {Verdict.HEALTHY: "DESK_RPR_RES_HEALTHY",
+           Verdict.REAL_FAULT: "DESK_RPR_RES_REALFAULT",
+           Verdict.SUSPECT: "DESK_RPR_RES_SUSPECT"}.get(compute_verdict(after))
+    if key is None:
+        key = "DESK_RPR_RES_UNLOCKED" if lock_cleared else "DESK_RPR_RES_STILLLOCKED"
+    return key, lock_cleared
+
+
+def save_outcome(conn, gamme, session_id, after, held, *, notes="", fw_version=""):
+    """Store the after reading (only if it is one) and close the repair session."""
+    after_id = None
+    if after.valid:
+        after_id = dbmod.insert_reading(conn, gamme, after, fw_version=fw_version,
+                                        wizard_session_id=session_id)
+    dbmod.finish_repair_session(conn, session_id, after_reading_id=after_id,
+                                unlocked_ok=unlock_outcome(after)[1], held=held, notes=notes)
+
+
 class RepairFrame(ctk.CTkFrame):
     def __init__(self, master, app):
         super().__init__(master, fg_color=theme.BG, corner_radius=0)
@@ -313,7 +339,6 @@ class RepairFrame(ctk.CTkFrame):
     def _step_confirm(self):
         before, after = self.before, self.after
         av = compute_verdict(after)
-        lock_cleared = not (after.locked or after.charger_locked)
         ctk.CTkLabel(self.content, text=t("DESK_RPR_S4_TITLE"), font=self.app.f_title,
                      text_color=theme.TEXT).grid(row=0, column=0, sticky="w",
                                                  padx=16, pady=(14, 4))
@@ -329,18 +354,7 @@ class RepairFrame(ctk.CTkFrame):
         ctk.CTkLabel(grid, text=self._summary(after), font=self.app.f_small,
                      text_color=theme.TEXT).grid(row=3, column=0, sticky="w")
 
-        # The RESULT reflects the AFTER verdict, not just the lock bit. Clearing the
-        # lock nybble on a genuinely faulty pack is NOT a repair — say so, in colour.
-        if av == Verdict.HEALTHY:
-            res_msg = t("DESK_RPR_RES_HEALTHY")
-        elif av == Verdict.REAL_FAULT:
-            res_msg = t("DESK_RPR_RES_REALFAULT")
-        elif av == Verdict.SUSPECT:
-            res_msg = t("DESK_RPR_RES_SUSPECT")
-        elif not lock_cleared:
-            res_msg = t("DESK_RPR_RES_STILLLOCKED")
-        else:
-            res_msg = t("DESK_RPR_RES_UNLOCKED")
+        res_msg = t(unlock_outcome(after)[0])
         ctk.CTkLabel(self.content, text=res_msg, font=self.app.f_body,
                      text_color=theme.verdict_color(av), justify="left",
                      wraplength=740).grid(row=2, column=0, columnspan=2, sticky="w",
@@ -364,7 +378,6 @@ class RepairFrame(ctk.CTkFrame):
                                        fg_color=theme.PANEL2, border_color=theme.BORDER2)
         self.note_entry.grid(row=5, column=0, sticky="w", padx=16, pady=(0, 10))
 
-        self._unlocked_ok = lock_cleared
         ctk.CTkButton(self.content, text=t("DESK_RPR_SAVE_SESSION"), font=self.app.f_body,
                       fg_color=theme.ACCENT, hover_color=theme.ACCENT_HOVER,
                       text_color=theme.ACCENT_INK, command=self._save).grid(
@@ -375,13 +388,9 @@ class RepairFrame(ctk.CTkFrame):
                                                 padx=16, pady=(0, 14))
 
     def _save(self):
-        after_id = dbmod.insert_reading(self.app.conn, self.app.gamme, self.after,
-                                        fw_version=self.app.fw_version,
-                                        wizard_session_id=self.session_id)
-        dbmod.finish_repair_session(
-            self.app.conn, self.session_id, after_reading_id=after_id,
-            unlocked_ok=self._unlocked_ok,
-            held=self._held_map.get(self.held_var.get()), notes=self.note_entry.get())
+        save_outcome(self.app.conn, self.app.gamme, self.session_id, self.after,
+                     self._held_map.get(self.held_var.get()), notes=self.note_entry.get(),
+                     fw_version=self.app.fw_version)
         self.status.configure(text=t("DESK_RPR_SAVED"), text_color=theme.GREEN)
         self._reset()
 

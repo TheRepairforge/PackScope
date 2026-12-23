@@ -11,6 +11,7 @@ from packscope.gammes.makita import decode, demo, protocol
 from packscope.bridge import BridgeError
 from packscope.gammes.makita.models import HwFault, Reading
 from packscope.gammes.makita.verdict import diagnose
+from packscope.ui import repair as repair_ui
 from packscope.ui.repair import proceed_allowed
 
 
@@ -138,3 +139,28 @@ def test_override_used_is_always_written_as_zero():
     sid = dbmod.create_repair_session(conn, before.serial_no, bid, "REPAIRABLE")
     dbmod.finish_repair_session(conn, sid, after_reading_id=bid, unlocked_ok=False)
     assert dbmod.get_repair_sessions(conn)[0]["override_used"] == 0
+
+
+def test_failed_reread_after_unlock_is_never_unlocked():
+    # The pack takes the write, then part of the re-read is unanswered: the lock bits in that
+    # reading may look clear, but nothing was verified (firmware unlockRepair returns 0xFF).
+    after = Reading()
+    assert not after.valid and not after.locked and not after.charger_locked
+    assert repair_ui.unlock_outcome(after) == ("S_W_NOT_REREAD", None)
+
+
+def test_unlock_outcome_of_a_valid_reread():
+    after = protocol.read_all(demo.false_lock(), extended=False)
+    key, ok = repair_ui.unlock_outcome(after)
+    assert (key, ok) == ("DESK_RPR_RES_STILLLOCKED", False)
+
+
+def test_saving_a_failed_reread_closes_the_session(monkeypatch):
+    # Save used to raise ValueError in insert_reading and leave the session open.
+    conn = dbmod.connect_memory()
+    before = protocol.read_all(demo.false_lock(), extended=False)
+    before_id = dbmod.insert_reading(conn, MAKITA, before)
+    sid = dbmod.create_repair_session(conn, before.serial_no, before_id, "REPAIRABLE")
+    repair_ui.save_outcome(conn, MAKITA, sid, Reading(), None, notes="n", fw_version="2.10.3")
+    row = dbmod.get_repair_sessions(conn)[0]
+    assert row["after_reading_id"] is None and row["unlocked_ok"] is None and row["notes"] == "n"
