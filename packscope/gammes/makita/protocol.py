@@ -22,7 +22,7 @@ from ...bridge import BridgeClient, BridgeError, exclusive
 from ...core.contract import (CONTRACT_CMD, EXPECTED_PROTOCOL, GAMME_LXT, GAMME_M18,  # noqa: F401
                               GAMME_NAMES, GAMME_XGT, VERSION_CMD, Contract, read_contract,
                               read_protocol_version, read_version)
-from .models import CELL_V_SENSE, Reading
+from .models import CELL_V_SENSE, TEMP_RAW_MAX, TEMP_RAW_MIN, Reading
 
 # --- Command frames (ino: the `const uint8_t *_CMD[]` block) ----------------
 
@@ -47,6 +47,8 @@ F0513_VCELL_CMDS = [
 F0513_TEMP_CMD = bytes([0x01, 0x01, 0x02, 0xCC, 0x52])
 # How many times a cell under CELL_V_SENSE is read again before it counts (#86, firmware lockstep).
 F0513_ZERO_REREADS = 2
+# How many times a command with no usable answer is asked (firmware READ_RETRIES).
+READ_RETRIES = 4
 
 
 def _read_f0513_cells(bridge: BridgeClient) -> list:
@@ -64,6 +66,17 @@ def _read_f0513_cells(bridge: BridgeClient) -> list:
                 if len(resp) >= 2 and not decode.is_all_ff(resp[:2]):
                     cells[i] = decode.le16(resp, 0)
     return cells
+
+
+def _read_f0513_temp(bridge: BridgeClient) -> int:
+    """The F0513 temperature word, asked again when it is no reading at all: this generation misses
+    answers, and one miss would fail the read (firmware readF0513Cells)."""
+    raw = 0xFFFF
+    for _ in range(READ_RETRIES):
+        raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
+        if TEMP_RAW_MIN <= raw <= TEMP_RAW_MAX:
+            break
+    return raw
 
 
 def _d4_read(addr: int, count: int) -> bytes:
@@ -238,7 +251,7 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
         # ~65.5 V / ~6280 C -> false REAL_FAULT (ino: readLiveData fallback).
         if decode.is_all_ff(live_payload):
             cells_raw = _read_f0513_cells(bridge)
-            temp_raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
+            temp_raw = _read_f0513_temp(bridge)
             decode.apply_live_f0513(r, cells_raw, temp_raw)   # single-sensor
         else:
             decode.apply_live_standard(r, live_payload)
@@ -259,7 +272,7 @@ def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:
         decode.apply_static_f0513(r, model)
 
         cells_raw = _read_f0513_cells(bridge)
-        temp_raw = decode.le16(bridge.transaction(F0513_TEMP_CMD), 0)
+        temp_raw = _read_f0513_temp(bridge)
         decode.apply_live_f0513(r, cells_raw, temp_raw)
 
     # A silent-model pack (#43) cannot give its exact model, but the cells can name its voltage class:

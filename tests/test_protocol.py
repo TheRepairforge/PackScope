@@ -380,3 +380,12 @@ def test_f0513_broken_sense_wire_still_reads_zero():
 
     assert r.cell[1] == pytest.approx(0.0)
     assert bridge.sent.count(v2) == 1 + protocol.F0513_ZERO_REREADS
+
+
+def test_f0513_missed_temperature_answer_is_asked_again():
+    # One missed CC 52 answer must not fail the read (firmware readF0513Cells, READ_RETRIES).
+    for missed in (b"\xff\xff", le(0)):
+        bridge = _f0513_pack(_FlakyBridge({protocol.F0513_TEMP_CMD: [missed]}))
+        r = protocol.read_all(bridge)
+        assert r.valid and r.temp_cell_valid
+        assert bridge.sent.count(protocol.F0513_TEMP_CMD) == 2

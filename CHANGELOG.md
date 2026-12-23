@@ -9,7 +9,7 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
-## [2.1.1] - unreleased
+## [2.1.1] - 2026-12-23
 
 ### Added
 - **14.4 V packs with no readable model now read, and all "LXT ?" packs show their voltage class**
@@ -24,8 +24,8 @@ shared protocol, decode offsets, or verdict thresholds.
 - **A healthy pack could show a temperature fault.** A temperature the pack did not answer (0xFF 0xFF, about
   6280 °C, or 00 00, about -273 °C) was taken for a dead sensor. A temperature outside -100..+250 °C is now
   treated as no read; a sensor that is really dead still shows as a fault. On the oldest packs (F0513), whose
-  temperature is never used for the verdict, it shows a dash instead of a number and is stored empty. Same
-  rule as PocketOBI 2.10.3.
+  temperature is never used for the verdict, it shows a dash instead of a number and is stored empty. A
+  pack read cell by cell is asked again for a temperature it missed. Same rules as PocketOBI 2.10.3.
 - **Repair: an unlock whose check read failed no longer says "Unlocked".** When the pack did not answer in full
   right after the unlock, the last step could say "Unlocked." and saving the session failed. It now says "NOT
   RE-READ", and the session is saved without a result: read the pack again to know.
