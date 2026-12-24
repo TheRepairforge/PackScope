@@ -452,9 +452,8 @@ class HikokiMv(Gamme):
             return RepairOffer(False, label, t("HK_RST_HINT_DISABLED"), "muted")
         return RepairOffer(False, label, t("HK_RST_HINT_UNSUPPORTED"), "amber")
 
-    def _survived_text(self) -> str:
-        """The re-locked result; adds the bank H hint (#91) as the device's result line does."""
-        text = t("HK_RST_SURVIVED")
+    def _survived_text(self, text: str) -> str:
+        """``text`` plus the bank H hint (#91) when it applies, as the device's result line does."""
         last = self._last_reading
         if last is not None and last.valid:
             held = dataclasses.replace(last, mask_survived_reset=True)
@@ -473,8 +472,12 @@ class HikokiMv(Gamme):
             # device builds).
             return RepairOutcome("green", t("HK_RST_CLEARED", r.mask_before, r.mask_after))
         if st == ResetStatus.SURVIVED:
+            # A lock bit that was not there before the run: the reading the hint is judged on is
+            # out of date (the device judges the bits left by the run); the re-read says it.
+            new_bits = r.mask_after & ~r.mask_before
             self._survived_id = self._last_id   # mirror the device's session memory (read() above)
-            return RepairOutcome("red", self._survived_text() + mute)
+            return RepairOutcome("red", (t("HK_RST_SURVIVED") if new_bits
+                                         else self._survived_text(t("HK_RST_SURVIVED"))) + mute)
         if st == ResetStatus.NOTHING:
             return RepairOutcome("muted", t("HK_RST_NOTHING"), reread=False)
         if st == ResetStatus.NO_PACK:
@@ -486,8 +489,9 @@ class HikokiMv(Gamme):
         if st == ResetStatus.BAD_REQUEST:   # D53 cooldown, or a pack that already survived a run (reset.h)
             if self._last_id is not None and self._last_id == self._survived_id:
                 # The refusal reason is not on the wire; the pack the Desk last read is the one that
-                # re-locked, so say that, as the device does on RR_SURVIVED.
-                return RepairOutcome("red", self._survived_text(), reread=False)
+                # re-locked, so say that, as the device does on RR_SURVIVED, and that nothing was sent.
+                text = f"{t('HK_FAULT_RELOCK')}. {t('HK_RST_REFUSED')}"
+                return RepairOutcome("red", self._survived_text(text), reread=False)
             return RepairOutcome("amber", t("HK_RST_REFUSED"), reread=False)
         return RepairOutcome("amber", t("HK_RST_BAD", int(st)), reread=False)
 

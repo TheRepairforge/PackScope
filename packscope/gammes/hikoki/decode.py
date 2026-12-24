@@ -175,8 +175,14 @@ def decode_all(read_register: RegisterReader,
     f16 = read_register(1016)
     if f16 is None:
         f16 = read_register(1016)
-    if f16 is None and seen_1016 == (b.model_id, b.serial):
-        return b                           # valid stays False
+    if f16 is None:
+        if seen_1016 == (b.model_id, b.serial):
+            return b                       # valid stays False
+        # The bridge answers the same "no reply" for a pack without R1016 and for one that went mute
+        # or was pulled (the firmware's failed re-wake: no reading). The identity tells them apart.
+        again = read_register(1001)
+        if again is None or again[2:3] + again[8:14] != b.raw["R1001"][2:3] + b.raw["R1001"][8:14]:
+            return b
     if f16 is not None and len(f16) <= 68:
         b.raw["R1016"] = list(f16)
         return b

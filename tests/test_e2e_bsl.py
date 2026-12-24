@@ -102,8 +102,9 @@ def test_every_bench_pack_reads_to_the_firmware_verdict(rig, name):
     v = gamme.verdict(b)
     assert v.name == want["verdict"]
     assert ",".join("%02X" % x for x in b.lock_flags) == want["lock"]
-    # One wake, then reads back to back; a pack without R1016 is woken once more to ask it again.
-    assert dev.wakes == (1 if dev.regs.get(1016) else 2)
+    # One wake, then reads back to back; a pack without R1016 is woken twice more
+    # (R1016 again, then the identity: still there?).
+    assert dev.wakes == (1 if dev.regs.get(1016) else 3)
     assert set(dev.bus_reads) <= {1001, 1003, 1004, 1009, 1010, 1016}
     view = gamme.describe(b, ViewContext())
     assert view.verdict == v and view.verdict_label and view.pages
@@ -140,6 +141,22 @@ def test_a_missed_r1016_is_asked_again(rig):
     b = gamme.read(bridge)
     assert missed and gamme.is_valid(b)
     assert ",".join("%02X" % x for x in b.lock_flags) == PACKS[PACK_1016]["expect"]["lock"]
+
+
+def test_a_pack_pulled_before_r1016_is_no_reading(rig):
+    # The firmware gives no reading when the wake before the R1016 retry fails; the bridge answers the
+    # same 0xFF for that and for a pack without R1016, so the identity is asked again.
+    name = next(n for n, p in PACKS.items() if p["expect"]["valid"] and not p["regs"].get("1016"))
+    dev, ser, bridge, gamme, *_ = rig(name)
+    real = dev._read_register
+
+    def pulled(reg):
+        if reg == 1016:
+            dev._mute = True
+        return real(reg)
+
+    dev._read_register = pulled
+    assert not gamme.is_valid(gamme.read(bridge))
 
 
 def test_a_pack_that_answered_r1016_earlier_gives_no_reading_without_it(rig):
@@ -237,7 +254,9 @@ def test_a_lock_that_survives_is_a_fault_for_the_session_on_both_sides(rig):
     dev.clock_ctl.t += COOLDOWN_S * 10
     refused = gamme.bridge_repair_run(bridge)                  # device: refused until reboot
     assert refused.kind == "red" and not refused.reread        # ...and the Desk says it re-locked
-    assert refused.text.startswith(i18n.t("HK_RST_SURVIVED"))
+    # Nothing was written by this request: never the "after 4 attempts" text of a run.
+    assert i18n.t("HK_RST_SURVIVED") not in refused.text
+    assert refused.text.startswith(i18n.t("HK_FAULT_RELOCK")) and i18n.t("HK_RST_REFUSED") in refused.text
     assert dev.writes == 1
     dev.reboot()
     assert gamme.bridge_repair_run(bridge).kind == "red"       # a power cycle forgets it
