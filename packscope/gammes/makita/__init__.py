@@ -145,7 +145,7 @@ class MakitaLxt(Gamme):
             "pack_voltage_mv": int(round(r.pack_voltage * 1000)),
             "cell_voltages_mv": json.dumps([int(round(c * 1000)) for c in r.cell]),
             "temp1_c": r.temp_cell if r.temp_cell_valid else None, "temp1_fault": t1_fault,
-            "temp2_c": r.temp_mosfet, "temp2_fault": t2_fault,
+            "temp2_c": r.temp_mosfet if r.board_temp_valid else None, "temp2_fault": t2_fault,
             "locked": 1 if r.locked else 0, "charger_locked": 1 if r.charger_locked else 0,
             "error_code": r.error_code, "capacity_ah": r.capacity_ah,
             "battery_type": r.battery_type, "production_date": r.mfg_date_iso(),
@@ -193,8 +193,7 @@ class MakitaLxt(Gamme):
             cv = []
         spread = (max(cv) - min(cv)) if cv else 0.0
         t1, t2 = r["temp1_c"], r["temp2_c"]
-        temp = (f"{fmt_temp(t1, temp_unit)} / {fmt_temp(t2, temp_unit)}"
-                if t1 is not None and t2 is not None else "—")
+        temp = " / ".join(fmt_temp(x, temp_unit) for x in (t1, t2) if x is not None) or "—"
         yes, no = t("S_YES"), t("DESK_HIST_NO")
         return {
             t("DESK_HIST_ROW_VERDICT"): (r["verdict"] or "").replace("_", " "),
