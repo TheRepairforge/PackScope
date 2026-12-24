@@ -204,7 +204,12 @@ def unlock(bridge: BridgeClient, diagnosed: Reading) -> Reading:
         bridge.transaction(RESET_ERROR_CMD, retries=0)
         bridge.transaction(TESTMODE_EXIT_CMD, retries=0)
 
-    return read_all(bridge, extended=True)      # verify
+    after = read_all(bridge, extended=True)     # verify
+    # Only the same pack, with its data frame, confirms the write. The F0513 path (taken when the
+    # frame is missed) reads "not locked" for every pack, and another ROM id is another pack.
+    if after.is_f0513 or bytes(after.rom_id) != expected_rom:
+        after.valid = False
+    return after
 
 
 def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:

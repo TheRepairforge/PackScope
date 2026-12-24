@@ -112,6 +112,8 @@ class RepairFrame(ctk.CTkFrame):
             w.destroy()
 
     def _summary(self, r):
+        if not r.valid:                    # a re-read that failed has no lock state to state
+            return t("S_W_NOT_REREAD")
         v = compute_verdict(r)
         lock = t("DESK_RPR_LOCKED") if (r.locked or r.charger_locked) else t("DESK_RPR_UNLOCKED")
         temp = ("" if not r.board_temp_valid   # single-sensor read: no 2nd temp to spread against
@@ -320,11 +322,15 @@ class RepairFrame(ctk.CTkFrame):
         self.unlock_btn.configure(state="disabled", text=t("DESK_RPR_UNLOCKING"))
         self.status.configure(text=t("DESK_RPR_WRITING"), text_color=theme.MUTED)
 
+        diagnosed = self.before
+
         def done(after):
-            self.after = after
             # Colour the status by the AFTER verdict, not "unlock ran OK".
             self.status.configure(text=t("DESK_RPR_UNLOCK_DONE", self._summary(after)),
                                   text_color=theme.verdict_color(compute_verdict(after)))
+            if self.before is not diagnosed:     # the wizard was restarted meanwhile (on_show)
+                return
+            self.after = after
             self.step = 4
             self._render()
 
@@ -332,7 +338,6 @@ class RepairFrame(ctk.CTkFrame):
             self.unlock_btn.configure(state="normal", text=t("DESK_RPR_UNLOCK_NOW"))
             self.status.configure(text=t("DESK_RPR_UNLOCK_FAILED", exc), text_color=theme.RED)
 
-        diagnosed = self.before
         self.app.run_async(lambda: protocol.unlock(self.app.bridge, diagnosed), done, err)
 
     # ------------------------------------------------------------------ step 4
