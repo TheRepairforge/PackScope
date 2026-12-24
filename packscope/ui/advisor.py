@@ -108,7 +108,7 @@ class AdvisorFrame(LiveReadFrame):
             return                                   # inactive: nothing to do
         if not messagebox.askokcancel(offer.confirm_title, offer.confirm_text, parent=self):
             return
-        gamme, bridge = self.app.gamme, self.app.bridge
+        gamme, bridge, reading = self.app.gamme, self.app.bridge, self.reading
         self._set_busy(True, offer.running_text)
 
         def done(outcome):
@@ -123,4 +123,4 @@ class AdvisorFrame(LiveReadFrame):
             self._set_busy(False)
             self.rst_result.configure(text=str(exc), text_color=theme.RED)
 
-        self.app.run_async(lambda: gamme.bridge_repair_run(bridge), done, err)
+        self.app.run_async(lambda: gamme.bridge_repair_run(bridge, reading), done, err)

@@ -124,8 +124,9 @@ class Gamme(ABC):
         has none. Probing must be READ-ONLY (it runs on every read to set the button's state)."""
         return None
 
-    def bridge_repair_run(self, bridge: BridgeClient) -> RepairOutcome:
-        """Run the repair offered above. Only called after the user confirmed. May raise
+    def bridge_repair_run(self, bridge: BridgeClient, reading: Any = None) -> RepairOutcome:
+        """Run the repair offered above for ``reading``. Only called after the user confirmed; when the
+        pack attached now is not that one, nothing is written. May raise
         BridgeError (outcome unknown): the caller shows it and asks for a re-read, never a retry."""
         raise NotImplementedError
 

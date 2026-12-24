@@ -15,7 +15,7 @@ import json
 from typing import Any, Dict, List
 
 from ... import i18n
-from ...bridge import BridgeClient, BridgeError
+from ...bridge import BridgeClient, BridgeError, exclusive
 from ...core.gamme import Gamme, RepairOffer, RepairOutcome, ViewContext
 from ...core.verdict import Verdict, verdict_kind
 from ...core.view import (Advice, CellBar, CellGroup, CellGroups, Finding, Findings, Hero,
@@ -461,10 +461,21 @@ class HikokiMv(Gamme):
                 text += "  " + t("HK_RST_RELOCKS_H")
         return text
 
-    def bridge_repair_run(self, bridge: BridgeClient) -> RepairOutcome:
+    def bridge_repair_run(self, bridge: BridgeClient,
+                          reading: MVBatteryData | None = None) -> RepairOutcome:
         """Run the reset on the device (sent once, never resent). May raise BridgeError: the
-        outcome is then unknown and the caller asks for a re-read."""
-        r = protocol.reset_lockout(bridge)
+        outcome is then unknown and the caller asks for a re-read. The request names no pack, so the
+        one attached is first checked to be ``reading``'s; the device then runs its own gates."""
+        with exclusive(bridge):              # nothing between the check and the request
+            if reading is not None:
+                now = protocol.read_identity(bridge)
+                if now is None:
+                    return RepairOutcome("amber", t("HK_RST_NO_PACK"), reread=False)
+                if now != protocol.identity(reading.raw["R1001"]):
+                    return RepairOutcome("amber", t("S_TOAST_PACK_CHANGED"))
+                self._last_id = (reading.model_id, reading.serial)   # what the outcome is about
+                self._last_reading = reading
+            r = protocol.reset_lockout(bridge)
         mute = t("HK_RST_MUTE_AFTER") if r.mask_after == 0xFF and r.status == ResetStatus.NO_PACK else ""
         st = r.status
         if st == ResetStatus.CLEARED:

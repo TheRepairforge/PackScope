@@ -417,3 +417,36 @@ def test_the_fixture_is_the_firmware_packs_json_at_the_tag():
         pytest.skip(f"tag {FIRMWARE_TAG} not in {FW_DIR}")
     with open(FIXTURE, "rb") as fh:
         assert json.loads(fh.read()) == json.loads(fw)
+
+
+# --------------------------------------------------------------- the pack swapped before the reset
+def test_a_lockable_pack_swapped_in_before_the_reset_is_not_written(rig):
+    """The button was offered for one pack; another one that the device WOULD reset is attached when it
+    is pressed. The Desk checks the identity first and sends nothing."""
+    dev, ser, bridge, gamme, *_ = rig("pack3")
+    b = gamme.read(bridge)
+    assert gamme.bridge_repair_offer(bridge, b).ready
+    dev.attach(PACKS["pack6"])
+    out = gamme.bridge_repair_run(bridge, b)
+    assert dev.armed_requests == 0 and dev.writes == 0
+    assert out.text == i18n.t("S_TOAST_PACK_CHANGED") and out.reread
+
+
+def test_the_reset_is_for_the_pack_the_repair_screen_shows(rig):
+    """Another pack read on the Live screen meanwhile does not become the pack the offer was for."""
+    dev, ser, bridge, gamme, *_ = rig("pack3")
+    shown = gamme.read(bridge)
+    dev.attach(PACKS["pack6"])
+    gamme.read(bridge)
+    gamme.bridge_repair_run(bridge, shown)
+    assert dev.armed_requests == 0
+    dev.attach(PACKS["pack3"])
+    assert gamme.bridge_repair_run(bridge, shown).kind == "green" and dev.writes == 1
+
+
+def test_a_pack_that_no_longer_answers_is_not_reset(rig):
+    dev, ser, bridge, gamme, *_ = rig("pack3")
+    b = gamme.read(bridge)
+    dev.attach(None)
+    out = gamme.bridge_repair_run(bridge, b)
+    assert dev.armed_requests == 0 and out.text == i18n.t("HK_RST_NO_PACK")
