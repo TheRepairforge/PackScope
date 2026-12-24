@@ -222,6 +222,13 @@ class VerdictBanner(ctk.CTkFrame):
         self.title.configure(text=label.upper(), text_color=col)
         self.detail.configure(text=detail.replace("\n", "  "), text_color=theme.TEXT)
 
+    def clear(self):
+        """Back to the state before any reading."""
+        self.configure(fg_color=theme.PANEL2, border_color=theme.BORDER)
+        self.dot.configure(fg_color=theme.DIM)
+        self.title.configure(text=t("DESK_NO_READING").upper(), text_color=theme.MUTED)
+        self.detail.configure(text="")
+
 
 def _mix(h1: str, h2: str, f: float) -> str:
     a = [int(h1[i:i + 2], 16) for i in (1, 3, 5)]

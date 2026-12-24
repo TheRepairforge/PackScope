@@ -61,6 +61,12 @@ class AdvisorFrame(LiveReadFrame):
         self.banner.show(self.view.verdict, self.view.verdict_label, detail)
         self._probe_offer(reading)
 
+    def _drop_reading(self):
+        super()._drop_reading()
+        self._offer = None                           # the row stays: it may hold a reset's outcome
+        self.rst_hint.configure(text="")
+        self._style_button(False)
+
     # ----------------------------------------------------------------- the offer
     def _probe_offer(self, reading):
         """Ask the gamme (read-only) whether it can run a repair now; set the button accordingly."""
@@ -69,10 +75,11 @@ class AdvisorFrame(LiveReadFrame):
             return
 
         def done(offer):
-            self._apply_offer(offer)
+            if reading is self.reading:              # not the answer for a pack read before
+                self._apply_offer(offer)
 
         self.app.run_async(lambda: gamme.bridge_repair_offer(bridge, reading), done,
-                           lambda exc: self._apply_offer(None))
+                           lambda exc: done(None))
 
     def _apply_offer(self, offer: Optional[RepairOffer]):
         self._offer = offer

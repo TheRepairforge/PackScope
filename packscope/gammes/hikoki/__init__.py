@@ -143,6 +143,9 @@ class HikokiMv(Gamme):
     def is_valid(self, reading: MVBatteryData) -> bool:
         return bool(reading and reading.valid)
 
+    def pack_answered(self, reading: MVBatteryData) -> bool:
+        return bool(reading and reading.raw)     # a register answered (the identity is asked first)
+
     def verdict(self, reading: MVBatteryData) -> Verdict:
         return compute_verdict(reading)
 

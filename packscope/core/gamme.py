@@ -119,6 +119,11 @@ class Gamme(ABC):
         """Insert demo history rows; returns how many were added (0 if already seeded)."""
         return 0
 
+    def pack_answered(self, reading: Any) -> bool:
+        """For a reading that is not valid: did a pack answer part of the read (True), or nothing at
+        all (False)? A pack that answered in part must not be reported as absent."""
+        return False
+
     def bridge_repair_offer(self, bridge: BridgeClient, reading: Any) -> Optional[RepairOffer]:
         """A PC-triggered repair this gamme can offer over the bridge for ``reading``, or None when it
         has none. Probing must be READ-ONLY (it runs on every read to set the button's state)."""

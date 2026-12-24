@@ -18,6 +18,7 @@ from ..core.verdict import Verdict
 from ..gammes.makita.verdict import compute_verdict, diagnose, verdict_key
 from . import theme
 from .components import StatusBadge, StepIndicator
+from .liveread import no_reading_text
 
 
 def _find_color(key):
@@ -153,7 +154,8 @@ class RepairFrame(ctk.CTkFrame):
 
         def done(r):
             if not r.valid:
-                self.status.configure(text=t("DESK_NO_PACK_DETECTED"), text_color=theme.AMBER)
+                self.status.configure(text=no_reading_text(self.app.gamme, r),
+                                      text_color=theme.AMBER)
                 return
             self.before = r
             self.verdict_before = compute_verdict(r)

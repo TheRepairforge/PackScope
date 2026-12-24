@@ -56,6 +56,11 @@ class MakitaLxt(Gamme):
     def is_valid(self, reading: Reading) -> bool:
         return bool(reading and reading.valid)
 
+    def pack_answered(self, r: Reading) -> bool:
+        # As the firmware (readAnswered): the static frame answered, and not all zero (a data line
+        # held low reads 00 everywhere). The older generation has no frame: its id answered.
+        return bool(r and (r.is_f0513 or any(r.msg) or any(r.rom_id)))
+
     def verdict(self, reading: Reading) -> Verdict:
         return compute_verdict(reading)
 
