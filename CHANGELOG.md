@@ -20,12 +20,13 @@ HiKOKI release, with PocketOBI-BSL 1.2.0. Nothing changes for Makita batteries.
   Not for 18 V batteries, nor when the lock comes from a high voltage, a temperature or a current.
 - **HiKOKI: the fuse flag** now reads "Re-read; if set, open": the flag alone is not proof that
   the fuse is blown. Same wording as PocketOBI-BSL; Polish, Russian and Bulgarian are our own, provisional.
-- **HiKOKI: a reset refused because the battery already locked again** now says so, instead of a plain refusal.
+- **HiKOKI: a reset refused because the battery already locked again** now says so, and that
+  nothing was sent.
 
 ### Fixed
 - **HiKOKI: a missed read of the last lock byte is no longer taken for "not locked".** PackScope asks again; a
-  battery that gave that byte earlier in the session gives no reading rather than a wrong one. Same rule as
-  PocketOBI-BSL 1.2.0.
+  battery that gave that byte earlier in the session, or that was swapped or pulled in between, gives no reading
+  rather than a wrong one. Same rule as PocketOBI-BSL 1.2.0.
 - **HiKOKI: a reset that was written but got no answer afterwards** counts as written: the outcome is unknown,
   read the battery again.
 - **Connecting to a board that is still busy** (its first read at power-up) could take a HiKOKI board for a

@@ -465,7 +465,7 @@ class HikokiMv(Gamme):
         """Run the reset on the device (sent once, never resent). May raise BridgeError: the
         outcome is then unknown and the caller asks for a re-read."""
         r = protocol.reset_lockout(bridge)
-        mute = t("HK_RST_MUTE_AFTER") if r.mask_after == 0xFF else ""
+        mute = t("HK_RST_MUTE_AFTER") if r.mask_after == 0xFF and r.status == ResetStatus.NO_PACK else ""
         st = r.status
         if st == ResetStatus.CLEARED:
             # mask_before / mask_after: the OR of the seven lock bytes (R1004[20] alone on older

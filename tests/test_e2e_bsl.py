@@ -102,9 +102,9 @@ def test_every_bench_pack_reads_to_the_firmware_verdict(rig, name):
     v = gamme.verdict(b)
     assert v.name == want["verdict"]
     assert ",".join("%02X" % x for x in b.lock_flags) == want["lock"]
-    # One wake, then reads back to back; a pack without R1016 is woken twice more
-    # (R1016 again, then the identity: still there?).
-    assert dev.wakes == (1 if dev.regs.get(1016) else 3)
+    # One wake, then reads back to back; a pack without R1016 is woken once more
+    # (the identity: still the same pack? then R1016 again).
+    assert dev.wakes == (1 if dev.regs.get(1016) else 2)
     assert set(dev.bus_reads) <= {1001, 1003, 1004, 1009, 1010, 1016}
     view = gamme.describe(b, ViewContext())
     assert view.verdict == v and view.verdict_label and view.pages
@@ -156,6 +156,22 @@ def test_a_pack_pulled_before_r1016_is_no_reading(rig):
         return real(reg)
 
     dev._read_register = pulled
+    assert not gamme.is_valid(gamme.read(bridge))
+
+
+def test_a_pack_swapped_before_the_r1016_retry_is_no_reading(rig):
+    # Pack A never answers R1016 and is swapped for B: B's seventh lock byte must not land on A.
+    a = next(n for n, p in PACKS.items() if p["expect"]["valid"] and not p["regs"].get("1016"))
+    dev, ser, bridge, gamme, *_ = rig(a)
+    real = dev._read_register
+
+    def swapped(reg):
+        fields = real(reg)
+        if reg == 1016 and fields is None:
+            dev.attach(PACKS[PACK_1016])
+        return fields
+
+    dev._read_register = swapped
     assert not gamme.is_valid(gamme.read(bridge))
 
 

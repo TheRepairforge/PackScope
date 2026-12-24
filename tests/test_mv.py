@@ -658,6 +658,19 @@ class TestResetButton:
         # The memory ends with the session: a new instance (app restart) reads the pack fresh.
         assert not type(_hk())().read(br).mask_survived_reset
 
+    def test_a_survived_mask_of_ff_is_not_a_mute_pack(self):
+        # The OR of the seven lock bytes can be 0xFF on a pack that answered (firmware drawResetResult).
+        from packscope import i18n
+        from packscope.gammes.hikoki import protocol as p
+        g = type(_hk())()
+        orig = p.reset_lockout
+        p.reset_lockout = lambda _b: p.ResetResult(p.ResetStatus.SURVIVED, 0xFF, 0xFF, True)
+        try:
+            out = g.bridge_repair_run(None)
+        finally:
+            p.reset_lockout = orig
+        assert i18n.t("HK_RST_MUTE_AFTER").strip() not in out.text
+
     def test_a_36v_relock_with_fine_cells_points_at_bank_h(self):
         # #91 (PocketOBI-BSL mvRelockHiddenBank): the demo pack is 36 V, every reported cell and
         # both banks fine, its lock bit is not over-voltage / thermal / current class.
