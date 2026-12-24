@@ -375,7 +375,7 @@ class TestLockFingerprint(unittest.TestCase):
         b = self._fp(r1016=r1016)
         self.assertEqual(b.lock_flags[6], 0x01)
         self.assertEqual(self._vra(b), (Verdict.REPAIRABLE, "LC_IMBALANCE", "ACT_UNLOCK"))
-        self.assertEqual(self._fp(r1016=[0] * 60).lock_flags[6], 0)    # too short: 0
+        self.assertFalse(self._fp(r1016=[0] * 60).valid)                # too short for [69]: no reading
         self.assertEqual(self._fp(r1016=None).lock_flags[6], 0)         # mute: 0
 
     def test_lock_byte_clamps(self):

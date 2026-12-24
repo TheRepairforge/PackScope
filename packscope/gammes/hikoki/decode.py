@@ -7,7 +7,7 @@ field arrays (opcode 0x10), so this runs the same indexing the device does.
 
 from __future__ import annotations
 
-from typing import Callable, Optional, Sequence
+from typing import Callable, Optional, Sequence, Tuple
 
 from . import errclass
 from .model import MVBatteryData, f32
@@ -55,10 +55,12 @@ def model_name(model_id: int) -> str:
     return MODEL_NAMES.get(model_id, "MV pack")
 
 
-def decode_all(read_register: RegisterReader) -> MVBatteryData:
+def decode_all(read_register: RegisterReader,
+               seen_1016: Optional[Tuple[int, str]] = None) -> MVBatteryData:
     """Read R1001/R1004/R1010/R1003/R1009/R1016 and decode them. ``valid`` stays False when the
     identity (R1001, model id), the live frame (R1004) or the error log (R1003) is missing or too
-    short — same rule as the firmware."""
+    short — same rule as the firmware. ``seen_1016`` is the (model id, serial) of a pack that answered
+    R1016 earlier in this session: a miss on that pack is a failed read, not a clear seventh byte."""
     b = MVBatteryData()
 
     # --- R1001: identity ---
@@ -166,8 +168,18 @@ def decode_all(read_register: RegisterReader) -> MVBatteryData:
         b.hist_detect_err = _u16(sum(_nd(f, i) for i in range(21, 26)))
 
     # --- R1016, read last as optional: the seventh lock byte, lock_flags[6] = R1016[69] (f[68]).
-    # Not every pack answers R1016; then the seventh byte stays 0.
+    # A miss is not "byte 7 clear" (firmware readAllData): ask again (the device wakes the pack first
+    # after a miss). Still missing on a pack that answered it earlier this session, or a frame too
+    # short to hold R1016[69]: no reading. Still missing on a pack never seen answering it: a pack
+    # without R1016, the seventh byte stays 0.
     f16 = read_register(1016)
+    if f16 is None:
+        f16 = read_register(1016)
+    if f16 is None and seen_1016 == (b.model_id, b.serial):
+        return b                           # valid stays False
+    if f16 is not None and len(f16) <= 68:
+        b.raw["R1016"] = list(f16)
+        return b
     if f16 is not None:
         b.raw["R1016"] = list(f16)
         if len(f16) > 68:

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from ...bridge import BridgeClient, BridgeError
 from . import decode
@@ -78,10 +78,19 @@ def read_register(bridge: BridgeClient, reg: int) -> Optional[List[int]]:
         bridge.transaction(register_frame(reg), retries=1, timeout=REGISTER_TIMEOUT_S))
 
 
+# The last pack that answered R1016 this session, (model id, serial): one slot, as on the device
+# (decode.cpp mvNote1016Seen). A later miss on that pack gives no reading.
+_seen_1016: Optional[Tuple[int, str]] = None
+
+
 def read_all(bridge: BridgeClient) -> MVBatteryData:
     """Full read of the connected HiKOKI pack into a decoded ``MVBatteryData``.
     A pack that does not answer yields ``valid == False``, not an exception."""
-    return decode.decode_all(lambda reg: read_register(bridge, reg))
+    global _seen_1016
+    b = decode.decode_all(lambda reg: read_register(bridge, reg), _seen_1016)
+    if b.valid and "R1016" in b.raw:
+        _seen_1016 = (b.model_id, b.serial)
+    return b
 
 
 # ----------------------------------------------------------------------------- lockout reset

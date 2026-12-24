@@ -53,6 +53,7 @@ def rig(monkeypatch):
         # The gamme is a module singleton that remembers a survived pack for the app session.
         monkeypatch.setattr(gamme, "_survived_id", None)
         monkeypatch.setattr(gamme, "_last_id", None)
+        monkeypatch.setattr(protocol, "_seen_1016", None)
         conn = dbmod.connect_memory()
         made.append(conn)
         return dev, ser, bridge, gamme, conn, ver, contract
@@ -101,7 +102,8 @@ def test_every_bench_pack_reads_to_the_firmware_verdict(rig, name):
     v = gamme.verdict(b)
     assert v.name == want["verdict"]
     assert ",".join("%02X" % x for x in b.lock_flags) == want["lock"]
-    assert dev.wakes == 1                              # one wake, then reads back to back
+    # One wake, then reads back to back; a pack without R1016 is woken once more to ask it again.
+    assert dev.wakes == (1 if dev.regs.get(1016) else 2)
     assert set(dev.bus_reads) <= {1001, 1003, 1004, 1009, 1010, 1016}
     view = gamme.describe(b, ViewContext())
     assert view.verdict == v and view.verdict_label and view.pages
@@ -113,9 +115,42 @@ def test_every_bench_pack_reads_to_the_firmware_verdict(rig, name):
 def test_a_read_after_30_s_idle_wakes_the_pack_again(rig):
     dev, ser, bridge, gamme, *_ = rig("pack2")
     gamme.read(bridge)
+    first = dev.wakes
     dev.clock_ctl.t += 31
     gamme.read(bridge)
-    assert dev.wakes == 2
+    assert dev.wakes == 2 * first
+
+
+PACK_1016 = next(n for n, p in PACKS.items() if p["expect"]["valid"] and p["regs"].get("1016"))
+
+
+def test_a_missed_r1016_is_asked_again(rig):
+    # One missed R1016 read is not "seventh lock byte clear" (firmware readAllData).
+    dev, ser, bridge, gamme, *_ = rig(PACK_1016)
+    real, missed = dev._read_register, []
+
+    def flaky(reg):
+        if reg == 1016 and not missed:
+            missed.append(reg)
+            dev.last_answer = None
+            return None
+        return real(reg)
+
+    dev._read_register = flaky
+    b = gamme.read(bridge)
+    assert missed and gamme.is_valid(b)
+    assert ",".join("%02X" % x for x in b.lock_flags) == PACKS[PACK_1016]["expect"]["lock"]
+
+
+def test_a_pack_that_answered_r1016_earlier_gives_no_reading_without_it(rig):
+    dev, ser, bridge, gamme, *_ = rig(PACK_1016)
+    assert gamme.is_valid(gamme.read(bridge))
+    dev.regs[1016] = None
+    assert not gamme.is_valid(gamme.read(bridge))
+    # another pack, never seen answering it, still reads
+    other = next(n for n, p in PACKS.items() if p["expect"]["valid"] and not p["regs"].get("1016"))
+    dev.attach(PACKS[other])
+    assert gamme.is_valid(gamme.read(bridge))
 
 
 def test_no_pack_attached_is_no_reading(rig):
