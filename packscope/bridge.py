@@ -59,6 +59,10 @@ def exclusive(bridge: BridgeClient) -> ContextManager:
 # Late replies of OTHER commands skipped in one transaction before giving up: the Connect screen
 # queues at most a few handshake frames while a busy device does not answer.
 _MAX_STALE_REPLIES = 8
+# Pack commands: the device answers exactly the length asked for (its buffer holds 40). The contract
+# and register opcodes declare their own length instead.
+_FIXED_LENGTH_CMDS = (0x31, 0x32, 0x33, 0xCC)
+_MAX_RSP_LEN = 40
 
 
 def _validate_frame(frame: bytes) -> None:
@@ -129,10 +133,15 @@ class SerialBridge:
         _validate_frame(frame)
         with self.lock:
             expected_cmd = frame[3]
+            expected_len = (min(frame[2], _MAX_RSP_LEN) if expected_cmd in _FIXED_LENGTH_CMDS
+                            else None)
             last: Optional[BridgeError] = None
             prev_timeout = self._ser.timeout
-            if timeout is not None:
-                self._ser.timeout = timeout
+            try:
+                if timeout is not None:
+                    self._ser.timeout = timeout
+            except OSError as exc:
+                raise BridgeError(f"serial port error: {exc}") from exc
             try:
                 for attempt in range(retries + 1):
                     try:
@@ -142,18 +151,21 @@ class SerialBridge:
                         # A device that was busy (a boot read of the pack) answers the frames
                         # queued meanwhile one per loop pass, after our flush: a reply echoing
                         # ANOTHER command is a late answer to an earlier frame. Drain it and
-                        # keep reading for ours, instead of failing this one (#94 PR-1).
+                        # keep reading for ours, instead of failing this one (#94 PR-1). Every pack
+                        # read shares one opcode, so the length tells a late one apart too.
                         for _ in range(_MAX_STALE_REPLIES + 1):
                             cmd_echo = self._read_exact(1)[0]
                             rsp_len = self._read_exact(1)[0]
                             payload = self._read_exact(rsp_len)
-                            if cmd_echo == expected_cmd:
+                            if cmd_echo == expected_cmd and expected_len in (None, rsp_len):
                                 return payload
                         raise BridgeError(
                             f"cmd echo mismatch: sent 0x{expected_cmd:02X}, "
-                            f"got 0x{cmd_echo:02X}")
-                    except BridgeError as exc:
-                        last = exc
+                            f"got 0x{cmd_echo:02X} ({rsp_len} bytes)")
+                    except (BridgeError, OSError) as exc:
+                        # OSError: pyserial's SerialException, the port is gone (cable pulled).
+                        last = exc if isinstance(exc, BridgeError) else BridgeError(
+                            f"serial port error: {exc}")
                         # Resync: let the firmware's per-byte read timeouts drain any
                         # half-parsed frame, then flush our side before retrying.
                         if attempt < retries:
@@ -164,7 +176,10 @@ class SerialBridge:
                                 pass
                 raise last  # type: ignore[misc]
             finally:
-                self._ser.timeout = prev_timeout
+                try:
+                    self._ser.timeout = prev_timeout     # reconfigures the port: fails if it is gone
+                except OSError:
+                    pass
 
     def close(self) -> None:
         try:
