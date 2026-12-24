@@ -207,7 +207,8 @@ def unlock(bridge: BridgeClient, diagnosed: Reading) -> Reading:
     after = read_all(bridge, extended=True)     # verify
     # Only the same pack, with its data frame, confirms the write. The F0513 path (taken when the
     # frame is missed) reads "not locked" for every pack, and another ROM id is another pack.
-    if after.is_f0513 or bytes(after.rom_id) != expected_rom:
+    # An all-00 frame is no answer either: its sums match and it shows no lock (as the firmware).
+    if after.is_f0513 or bytes(after.rom_id) != expected_rom or not any(after.msg):
         after.valid = False
     return after
 

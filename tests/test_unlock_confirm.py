@@ -57,6 +57,14 @@ def test_another_pack_on_the_re_read_does_not_confirm_the_unlock():
         "S_W_NOT_REREAD", None)
 
 
+def test_an_all_zero_frame_on_the_re_read_does_not_confirm_the_unlock():
+    """DATA low for the length of the frame: 32 x 00 has matching sums and no lock nibble."""
+    def swap(fb):
+        rom = protocol.read_all(fb, extended=False).rom_id
+        fb.add(protocol.READ_MSG_CMD, bytes(rom) + bytes(32))
+    assert _unlock_then(swap) == ("S_W_NOT_REREAD", None)
+
+
 def test_leaving_the_screen_during_the_unlock_does_not_break_the_wizard():
     """Coming back to the Repair screen restarts the wizard (on_show). An unlock still running then
     reports in the status line; it must not open the confirm step of a wizard that has no pack."""
