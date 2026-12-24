@@ -9,6 +9,28 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [2.2.0] - unreleased
+
+HiKOKI release, with PocketOBI-BSL 1.2.0. Nothing changes for Makita batteries.
+
+### Changed
+- **HiKOKI: a 36 V battery that locks again after a full reset, with every reported cell fine,**
+  now says "Measure bank H cells", and the reset result adds "Re-locks: a bank H cell may be low".
+  Bank H reports only its total, so one low cell there can hold the lock without showing.
+  Not for 18 V batteries, nor when the lock comes from a high voltage, a temperature or a current.
+- **HiKOKI: the fuse flag** now reads "Re-read; if set, open": the flag alone is not proof that
+  the fuse is blown. Same wording as PocketOBI-BSL; Polish, Russian and Bulgarian are our own, provisional.
+- **HiKOKI: a reset refused because the battery already locked again** now says so, instead of a plain refusal.
+
+### Fixed
+- **HiKOKI: a missed read of the last lock byte is no longer taken for "not locked".** PackScope asks again; a
+  battery that gave that byte earlier in the session gives no reading rather than a wrong one. Same rule as
+  PocketOBI-BSL 1.2.0.
+- **HiKOKI: a reset that was written but got no answer afterwards** counts as written: the outcome is unknown,
+  read the battery again.
+- **Connecting to a board that is still busy** (its first read at power-up) could take a HiKOKI board for a
+  Makita one. A late reply to an earlier question is now skipped.
+
 ## [2.1.1] - 2026-12-23
 
 ### Added
