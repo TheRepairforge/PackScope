@@ -84,9 +84,22 @@ def _cell_kind(b: MVBatteryData, v: float) -> str:
     return "green"
 
 
-def _lock_hex(fl) -> str:
-    """The seven lock bytes, register order: R1004[17..22] then R1016[69]."""
-    return " ".join(f"{x & 0xFF:02X}" for x in list(fl)[:7])
+def _lock_hex(fl, read_1016: bool = True) -> str:
+    """The seven lock bytes, register order: R1004[17..22] then R1016[69], ``--`` when R1016 was not
+    read (as the device: an unread byte is not a clear one)."""
+    out = [f"{x & 0xFF:02X}" for x in list(fl)[:7]]
+    if not read_1016:
+        out[6:] = ["--"]
+    return " ".join(out)
+
+
+def _row_read_1016(rd) -> bool:
+    """Whether a stored row read R1016; a row that kept no registers is not doubted."""
+    try:
+        raw = json.loads(rd["raw_frame_hex"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return True
+    return not raw or "R1016" in raw
 
 
 def _row_locked(rc: Dict[str, Any]) -> bool:
@@ -300,7 +313,7 @@ class HikokiMv(Gamme):
         ident_items = [(t("HK_SERIAL"), b.serial or "—"),
                        (t("S_MODEL"), b.model or "—"), (t("HK_MODEL_ID"), str(b.model_id)),
                        (t("HK_PRODUCED"), prod or "?"), (t("HK_LED_CODE"), str(b.led_code)),
-                       (t("HK_LOCK_BYTES"), _lock_hex(b.lock_flags)),
+                       (t("HK_LOCK_BYTES"), _lock_hex(b.lock_flags, "R1016" in b.raw)),
                        (t("HK_CURRENT"), str(b.current_raw)),
                        (t("HK_FIRST_TRIP"), _trip_hex(b.trip_flags) if b.trip_valid else "—")]
         ident_blocks: List[Any] = [KeyValues(ident_items)]
@@ -413,7 +426,7 @@ class HikokiMv(Gamme):
             f"Bank L / H   {rc.get('bank_l_mv')} / {rc.get('bank_h_mv')} mV",
             f"Temp         {rd['temp1_c']} °C" + (f" / {rd['temp2_c']} °C" if rd['temp2_c'] is not None else "")
             + f"   Current {rc.get('current_raw', '-')}",
-            f"Lock bytes   {_lock_hex(rc['lock_flags']) if rc.get('lock_flags') else '-'}"
+            f"Lock bytes   {_lock_hex(rc['lock_flags'], _row_read_1016(rd)) if rc.get('lock_flags') else '-'}"
             f"   (R1004[20] {rc.get('broken_mask')})   Fuse flag {rc.get('fuse_blown')}",
             f"Error codes  {rc.get('error_codes')}",
             f"Stored R1016 {_stored_line(rc.get('stored'))}",
