@@ -9,11 +9,27 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
-## [Unreleased]
+## [2.2.1] - 2026-12-30
+
+Fixes from an audit with simulated batteries and random faults on the link, and a reviewed Bulgarian. The fixes
+were checked with simulated batteries only, not yet on a real one.
 
 ### Changed
 - **Bulgarian: reviewed by a native speaker** (KoloTest, PocketOBI #46). The battery is now "батерия" throughout, and
   many Repair, Live read, History and HiKOKI lines read more naturally.
+
+### Fixed
+- **Repair (Makita): only the same battery, read again in full, confirms an unlock.** If another battery answered the
+  check read, or the main data did not come back, Repair could say "Unlocked". It now says "NOT RE-READ".
+- **HiKOKI reset: PackScope checks that the battery attached is the one it read** before it asks for the reset.
+  If it was swapped or does not answer, nothing is sent.
+- **After a failed read, the previous battery no longer stays on screen**, where it could be saved again or acted on.
+- **A battery that answered only in part is no longer reported as "No pack detected"**: remove it, put it back and retry.
+- **A late reply to an earlier question is no longer taken for the current one** when its length differs, and a
+  pulled USB cable gives a clear error.
+- **HiKOKI: a lock byte that was not read shows "--"**, not "00".
+- **Batteries with a single temperature sensor**: the missing board temperature is stored as empty, not as -1 °C, and
+  the history shows the one that was read.
 
 ## [2.2.0] - 2026-12-24
 
