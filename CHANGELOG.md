@@ -9,6 +9,12 @@ The verdict/decode logic here is a 1:1 port of the PocketOBI firmware
 below are kept in sync with the firmware `CHANGELOG.md` when a change touches the
 shared protocol, decode offsets, or verdict thresholds.
 
+## [Unreleased]
+
+### Changed
+- **Bulgarian: reviewed by a native speaker** (KoloTest, PocketOBI #46). The battery is now "батерия" throughout, and
+  many Repair, Live read, History and HiKOKI lines read more naturally.
+
 ## [2.2.0] - 2026-12-24
 
 HiKOKI release, with PocketOBI-BSL 1.2.0. Nothing changes for Makita batteries.

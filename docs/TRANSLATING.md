@@ -4,7 +4,7 @@ PackScope exists in English, French, German, Spanish, Polish, Russian, Bulgarian
 Chinese, Traditional Chinese and Vietnamese. English and French are written by the maintainer. The words
 PackScope shares with the PocketOBI screen come from the firmware, whose Japanese was reviewed
 and whose Chinese was written by native speakers; its Russian starts from a user's draft
-(PocketOBI #37) and whose Bulgarian was written by a user (PocketOBI #46). **Everything else in German, Spanish, Polish, Russian, Bulgarian and the Asian languages is a
+(PocketOBI #37) and whose Bulgarian was written by a user, who also reviewed the app-only text (PocketOBI #46). **Everything else in German, Spanish, Polish, Russian and the Asian languages is a
 first draft that no native speaker has checked yet** (the Polish starts from a user's draft, #2). If
 you speak one of them, your corrections are very welcome.
 
