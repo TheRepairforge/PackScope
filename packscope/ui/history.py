@@ -10,6 +10,7 @@ explore all of this without hardware.
 from __future__ import annotations
 
 import json
+import logging
 import tkinter as tk
 import webbrowser
 from tkinter import filedialog
@@ -23,11 +24,13 @@ from .. import report
 from ..i18n import t
 from ..core import registry
 from ..core.verdict import Verdict, verdict_kind
-from ..units import fmt_temp, human_dt
+from ..units import human_dt
 from . import theme
 from .components import (
     Metric, SectionHeader, StatusBadge, VerdictStrip, divider,
 )
+
+log = logging.getLogger(__name__)
 
 # Logical keys — STABLE, never translated (used by _metric_series / DB status).
 # Their display labels are translated per-instance (self._metric_labels / _status_*).
@@ -561,7 +564,7 @@ class HistoryFrame(ctk.CTkFrame):
         try:
             webbrowser.open(p.as_uri())
         except Exception:
-            pass
+            log.debug("could not open %s in a browser", p, exc_info=True)
 
     # ----------------------------------------------------------- export
     def _export_csv(self):

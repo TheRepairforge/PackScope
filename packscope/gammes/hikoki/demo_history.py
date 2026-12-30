@@ -84,7 +84,6 @@ def seed(conn) -> int:
                                 notes="Lockout flag cleared by the reset on the device; held after a full charge.")
 
     # 3) Dead cell, read on the bench (the bench-read base frame) -------------
-    C = (19, 1, 26, 13, 42, 20)
     r = demo.base_registers()
     sC = _serial(r)
     dbmod.upsert_battery(conn, sC, alias="Bench pack, dead cell", owner="mine",

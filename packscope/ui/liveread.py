@@ -22,6 +22,13 @@ from .components import TabBar, VerdictBanner, divider
 from .render import PageView
 
 
+def no_reading_text(gamme, reading) -> str:
+    """What to say of a read that gave no reading: a pack that answered in part is not absent."""
+    if gamme.pack_answered(reading):
+        return t("DESK_READ_FAIL", t("S_RETRY_REINSERT"))
+    return t("DESK_NO_PACK_DETECTED")
+
+
 class LiveReadFrame(ctk.CTkFrame):
     def __init__(self, master, app):
         super().__init__(master, fg_color=theme.BG, corner_radius=0)
@@ -78,13 +85,15 @@ class LiveReadFrame(ctk.CTkFrame):
         def done(r):
             self.read_btn.configure(state="normal", text=t("DESK_READ_PACK"))
             if not gamme.is_valid(r):
-                self.status.configure(text=t("DESK_NO_PACK_DETECTED"), text_color=theme.AMBER)
+                self._drop_reading()
+                self.status.configure(text=no_reading_text(gamme, r), text_color=theme.AMBER)
                 return
             self.render(r)
             self.status.configure(text=t("DESK_READ_OK"), text_color=theme.GREEN)
 
         def err(exc):
             self.read_btn.configure(state="normal", text=t("DESK_READ_PACK"))
+            self._drop_reading()
             msg = str(exc).lower()
             if "timeout" in msg or "got 0" in msg:
                 text = t("DESK_READ_FAIL_BRIDGE")
@@ -93,6 +102,16 @@ class LiveReadFrame(ctk.CTkFrame):
             self.status.configure(text=text, text_color=theme.RED)
 
         self.app.run_async(lambda: gamme.read(self.app.bridge), done, err)
+
+    def _drop_reading(self):
+        """A read that failed: the pack attached now is not known to be the one read before, so
+        nothing of that one stays on screen, to be saved again or acted on."""
+        self.reading = self.view = None
+        self._pages = []
+        self.tabs_row.grid_remove()
+        self.pageview.clear()
+        self.banner.clear()
+        self.save_btn.configure(state="disabled")
 
     def _save(self):
         if self.reading is None:

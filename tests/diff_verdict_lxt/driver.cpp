@@ -1,7 +1,8 @@
 // Differential-test driver (Makita LXT). Reads one pack image per stdin line (hex), serves it
 // to the firmware through a FAKE OneWire bus, runs the firmware's REAL readAllData() (protocol.cpp
 // + decode.cpp + unlock.cpp, compiled from the firmware tree, never copied) and then its REAL
-// computeVerdict() / findHardwareFault(). Prints "verdict hwFault group" as integers.
+// computeVerdict() / findHardwareFault(). Prints "verdict hwFault group" as integers, then the decode
+// fields (see main()).
 //
 // Only the OneWire class methods are provided here (OneWire2.cpp is not compiled): the fake
 // answers by the bytes written since the last reset, exactly like a pack would.
@@ -14,6 +15,7 @@
 #include "decode.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 // ---------- globals normally defined in PocketOBI.ino ----------
 BatteryData bat;
@@ -77,13 +79,30 @@ int main() {
     while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
     if (n != 2 * sizeof(Pack)) { fprintf(stderr, "bad line length %u\n", (unsigned)n); return 2; }
     for (size_t k = 0; k < sizeof(Pack); k++) p[k] = (uint8_t)(hexv(line[2 * k]) << 4 | hexv(line[2 * k + 1]));
+    // A pack of its own per vector: the firmware remembers (in RAM) the ROM id of a pack that did
+    // not read after the 0x31 id read, so one fixed id would switch that path off for the whole run.
+    static uint32_t serial = 0;
+    serial++;
+    bool silentRom = true;
+    for (uint8_t b : P.rom) if (b != 0xFF) silentRom = false;
+    if (!silentRom) for (int k = 0; k < 4; k++) P.rom[4 + k] = (uint8_t)(serial >> (8 * k));
     bat = BatteryData();                 // fresh struct per vector
     readAllData();
     Verdict v = computeVerdict();
     int grp = 0;
     char action[64];
     HwFault hw = findHardwareFault(&grp, action, sizeof action);
-    printf("%d %d %d\n", (int)v, (int)hw, grp);
+    // Decode fields after the verdict: valid, generation, cell count, locks, sensor validity,
+    // then the values in integer units (mV, 0.1 C, rounded as run_diff.py rounds the Desk's).
+    // The model goes last, as hex, so "LXT ?" survives the split.
+    printf("%d %d %d %d %d %d %d %d %d %d %ld %ld %ld %ld %ld %ld %ld %ld %ld ", (int)v, (int)hw, grp,
+           (int)bat.valid, strcmp(bat.commandVersion, "F0513") == 0, (int)cellCount, (int)bat.locked,
+           (int)bat.chargerLocked, (int)bat.boardTempValid, (int)bat.tempCellValid,
+           lround(bat.packVoltage * 1000.0), lround(bat.cell[0] * 1000.0), lround(bat.cell[1] * 1000.0),
+           lround(bat.cell[2] * 1000.0), lround(bat.cell[3] * 1000.0), lround(bat.cell[4] * 1000.0),
+           lround(bat.cellDiff * 1000.0), lround(bat.tempCell * 10.0), lround(bat.tempMosfet * 10.0));
+    for (const char *m = bat.model; *m; m++) printf("%02x", (uint8_t)*m);
+    printf("\n");
   }
   return 0;
 }

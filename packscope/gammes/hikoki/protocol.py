@@ -78,6 +78,17 @@ def read_register(bridge: BridgeClient, reg: int) -> Optional[List[int]]:
         bridge.transaction(register_frame(reg), retries=1, timeout=REGISTER_TIMEOUT_S))
 
 
+def identity(r1001: List[int]) -> List[int]:
+    """What tells one pack from another in R1001: the model id, the date and the serial."""
+    return list(r1001[2:3]) + list(r1001[8:14])
+
+
+def read_identity(bridge: BridgeClient) -> Optional[List[int]]:
+    """Identity of the pack attached now, None when it does not answer (asked twice: a wake can miss)."""
+    f = read_register(bridge, 1001) or read_register(bridge, 1001)
+    return identity(f) if f else None
+
+
 # The last pack that answered R1016 this session, (model id, serial): one slot, as on the device
 # (decode.cpp mvNote1016Seen). A later miss on that pack gives no reading.
 _seen_1016: Optional[Tuple[int, str]] = None

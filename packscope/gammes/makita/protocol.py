@@ -15,8 +15,6 @@ Read ordering (from the hardware findings):
 
 from __future__ import annotations
 
-from typing import NamedTuple, Optional, Tuple
-
 from . import decode
 from ...bridge import BridgeClient, BridgeError, exclusive
 from ...core.contract import (CONTRACT_CMD, EXPECTED_PROTOCOL, GAMME_LXT, GAMME_M18,  # noqa: F401
@@ -206,7 +204,13 @@ def unlock(bridge: BridgeClient, diagnosed: Reading) -> Reading:
         bridge.transaction(RESET_ERROR_CMD, retries=0)
         bridge.transaction(TESTMODE_EXIT_CMD, retries=0)
 
-    return read_all(bridge, extended=True)      # verify
+    after = read_all(bridge, extended=True)     # verify
+    # Only the same pack, with its data frame, confirms the write. The F0513 path (taken when the
+    # frame is missed) reads "not locked" for every pack, and another ROM id is another pack.
+    # An all-00 frame is no answer either: its sums match and it shows no lock (as the firmware).
+    if after.is_f0513 or bytes(after.rom_id) != expected_rom or not any(after.msg):
+        after.valid = False
+    return after
 
 
 def read_all(bridge: BridgeClient, extended: bool = True) -> Reading:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 OUT = os.path.join(tempfile.gettempdir(), "packscope_shots")
 os.makedirs(OUT, exist_ok=True)
 from PIL import ImageGrab
-from packscope.ui import advisor, connect
+from packscope.ui import advisor
 from packscope.ui.app import App
 
 app = App()

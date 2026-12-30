@@ -9,7 +9,6 @@ are resolved against the active palette at draw time.
 from __future__ import annotations
 
 import tkinter as tk
-from typing import List
 
 import customtkinter as ctk
 
@@ -17,7 +16,7 @@ from ..core.view import (Advice, Block, CellGroup, CellGroups, Findings, Hero, K
                          MetricGrid, Page, Table)
 from ..i18n import t
 from . import theme
-from .components import Metric, SectionHeader, StatusBadge, divider, vdivider
+from .components import Metric, SectionHeader, StatusBadge, divider
 
 
 def _blend(h1: str, h2: str, f: float) -> str:

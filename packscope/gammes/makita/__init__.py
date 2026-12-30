@@ -15,9 +15,9 @@ from ... import i18n
 from ...bridge import BridgeClient
 from ...core.gamme import CAP_REPAIR_VIA_BRIDGE, Gamme, ViewContext
 from ...core.verdict import Verdict, verdict_kind
-from ...core.view import (Advice, CellBar, CellGroup, CellGroups, Gauge, Hero, Metric,
+from ...core.view import (CellBar, CellGroup, CellGroups, Gauge, Hero, Metric,
                           MetricGrid, Page, ReadingView)
-from ...units import fmt_delta, fmt_temp, fmt_wear, human_dt, pack_age_years
+from ...units import fmt_delta, fmt_temp, fmt_wear, pack_age_years
 from . import decode, demo, demo_history, protocol
 from .models import (is_14v_model, CELL_V_CRIT, CELL_V_MIN, DIFF_BAD, DIFF_WARN, TEMP_MAX_PLAUS,
                      TEMP_MIN_PLAUS, Reading, valid_ymd)
@@ -55,6 +55,11 @@ class MakitaLxt(Gamme):
 
     def is_valid(self, reading: Reading) -> bool:
         return bool(reading and reading.valid)
+
+    def pack_answered(self, r: Reading) -> bool:
+        # As the firmware (readAnswered): the static frame answered, and not all zero (a data line
+        # held low reads 00 everywhere). The older generation has no frame: its id answered.
+        return bool(r and (r.is_f0513 or any(r.msg) or any(r.rom_id)))
 
     def verdict(self, reading: Reading) -> Verdict:
         return compute_verdict(reading)
@@ -145,7 +150,7 @@ class MakitaLxt(Gamme):
             "pack_voltage_mv": int(round(r.pack_voltage * 1000)),
             "cell_voltages_mv": json.dumps([int(round(c * 1000)) for c in r.cell]),
             "temp1_c": r.temp_cell if r.temp_cell_valid else None, "temp1_fault": t1_fault,
-            "temp2_c": r.temp_mosfet, "temp2_fault": t2_fault,
+            "temp2_c": r.temp_mosfet if r.board_temp_valid else None, "temp2_fault": t2_fault,
             "locked": 1 if r.locked else 0, "charger_locked": 1 if r.charger_locked else 0,
             "error_code": r.error_code, "capacity_ah": r.capacity_ah,
             "battery_type": r.battery_type, "production_date": r.mfg_date_iso(),
@@ -193,8 +198,7 @@ class MakitaLxt(Gamme):
             cv = []
         spread = (max(cv) - min(cv)) if cv else 0.0
         t1, t2 = r["temp1_c"], r["temp2_c"]
-        temp = (f"{fmt_temp(t1, temp_unit)} / {fmt_temp(t2, temp_unit)}"
-                if t1 is not None and t2 is not None else "—")
+        temp = " / ".join(fmt_temp(x, temp_unit) for x in (t1, t2) if x is not None) or "—"
         yes, no = t("S_YES"), t("DESK_HIST_NO")
         return {
             t("DESK_HIST_ROW_VERDICT"): (r["verdict"] or "").replace("_", " "),

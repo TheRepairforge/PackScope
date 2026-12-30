@@ -3,6 +3,7 @@ or start a demo bridge to explore the app without hardware."""
 
 from __future__ import annotations
 
+import logging
 import time
 
 import customtkinter as ctk
@@ -12,6 +13,8 @@ from ..core import contract as contractmod
 from ..core import registry
 from ..i18n import t
 from . import theme
+
+log = logging.getLogger(__name__)
 
 
 def _demo_packs():
@@ -126,7 +129,7 @@ class ConnectFrame(ctk.CTkFrame):
             try:
                 bridge.close()
             except Exception:
-                pass
+                log.debug("close after a failed connect on %s", port, exc_info=True)
             raise last or BridgeError("no response")
 
         def done(res):
@@ -138,7 +141,7 @@ class ConnectFrame(ctk.CTkFrame):
                 try:
                     bridge.close()
                 except Exception:
-                    pass
+                    log.debug("close after an unknown gamme on %s", port, exc_info=True)
                 self.connect_btn.configure(state="normal", text=t("DESK_NAV_CONNECT"))
                 self.status.configure(text=t("DESK_CONN_ERR_GAMME", contract.gamme),
                                       text_color=theme.RED)
@@ -196,6 +199,6 @@ class ConnectFrame(ctk.CTkFrame):
             try:
                 self.app.bridge.close()
             except Exception:
-                pass
+                log.debug("close on disconnect", exc_info=True)
         self.app.set_disconnected()
         self.app.screens["connect"].show_result(t("DESK_CONN_DISCONNECTED"), theme.MUTED)

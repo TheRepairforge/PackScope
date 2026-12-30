@@ -15,7 +15,7 @@ import json
 from typing import Any, Dict, List
 
 from ... import i18n
-from ...bridge import BridgeClient, BridgeError
+from ...bridge import BridgeClient, BridgeError, exclusive
 from ...core.gamme import Gamme, RepairOffer, RepairOutcome, ViewContext
 from ...core.verdict import Verdict, verdict_kind
 from ...core.view import (Advice, CellBar, CellGroup, CellGroups, Finding, Findings, Hero,
@@ -84,9 +84,22 @@ def _cell_kind(b: MVBatteryData, v: float) -> str:
     return "green"
 
 
-def _lock_hex(fl) -> str:
-    """The seven lock bytes, register order: R1004[17..22] then R1016[69]."""
-    return " ".join(f"{x & 0xFF:02X}" for x in list(fl)[:7])
+def _lock_hex(fl, read_1016: bool = True) -> str:
+    """The seven lock bytes, register order: R1004[17..22] then R1016[69], ``--`` when R1016 was not
+    read (as the device: an unread byte is not a clear one)."""
+    out = [f"{x & 0xFF:02X}" for x in list(fl)[:7]]
+    if not read_1016:
+        out[6:] = ["--"]
+    return " ".join(out)
+
+
+def _row_read_1016(rd) -> bool:
+    """Whether a stored row read R1016; a row that kept no registers is not doubted."""
+    try:
+        raw = json.loads(rd["raw_frame_hex"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return True
+    return not raw or "R1016" in raw
 
 
 def _row_locked(rc: Dict[str, Any]) -> bool:
@@ -142,6 +155,9 @@ class HikokiMv(Gamme):
 
     def is_valid(self, reading: MVBatteryData) -> bool:
         return bool(reading and reading.valid)
+
+    def pack_answered(self, reading: MVBatteryData) -> bool:
+        return bool(reading and reading.raw)     # a register answered (the identity is asked first)
 
     def verdict(self, reading: MVBatteryData) -> Verdict:
         return compute_verdict(reading)
@@ -297,7 +313,7 @@ class HikokiMv(Gamme):
         ident_items = [(t("HK_SERIAL"), b.serial or "—"),
                        (t("S_MODEL"), b.model or "—"), (t("HK_MODEL_ID"), str(b.model_id)),
                        (t("HK_PRODUCED"), prod or "?"), (t("HK_LED_CODE"), str(b.led_code)),
-                       (t("HK_LOCK_BYTES"), _lock_hex(b.lock_flags)),
+                       (t("HK_LOCK_BYTES"), _lock_hex(b.lock_flags, "R1016" in b.raw)),
                        (t("HK_CURRENT"), str(b.current_raw)),
                        (t("HK_FIRST_TRIP"), _trip_hex(b.trip_flags) if b.trip_valid else "—")]
         ident_blocks: List[Any] = [KeyValues(ident_items)]
@@ -410,7 +426,7 @@ class HikokiMv(Gamme):
             f"Bank L / H   {rc.get('bank_l_mv')} / {rc.get('bank_h_mv')} mV",
             f"Temp         {rd['temp1_c']} °C" + (f" / {rd['temp2_c']} °C" if rd['temp2_c'] is not None else "")
             + f"   Current {rc.get('current_raw', '-')}",
-            f"Lock bytes   {_lock_hex(rc['lock_flags']) if rc.get('lock_flags') else '-'}"
+            f"Lock bytes   {_lock_hex(rc['lock_flags'], _row_read_1016(rd)) if rc.get('lock_flags') else '-'}"
             f"   (R1004[20] {rc.get('broken_mask')})   Fuse flag {rc.get('fuse_blown')}",
             f"Error codes  {rc.get('error_codes')}",
             f"Stored R1016 {_stored_line(rc.get('stored'))}",
@@ -461,10 +477,21 @@ class HikokiMv(Gamme):
                 text += "  " + t("HK_RST_RELOCKS_H")
         return text
 
-    def bridge_repair_run(self, bridge: BridgeClient) -> RepairOutcome:
+    def bridge_repair_run(self, bridge: BridgeClient,
+                          reading: MVBatteryData | None = None) -> RepairOutcome:
         """Run the reset on the device (sent once, never resent). May raise BridgeError: the
-        outcome is then unknown and the caller asks for a re-read."""
-        r = protocol.reset_lockout(bridge)
+        outcome is then unknown and the caller asks for a re-read. The request names no pack, so the
+        one attached is first checked to be ``reading``'s; the device then runs its own gates."""
+        with exclusive(bridge):              # nothing between the check and the request
+            if reading is not None:
+                now = protocol.read_identity(bridge)
+                if now is None:
+                    return RepairOutcome("amber", t("HK_RST_NO_PACK"), reread=False)
+                if now != protocol.identity(reading.raw["R1001"]):
+                    return RepairOutcome("amber", t("S_TOAST_PACK_CHANGED"))
+                self._last_id = (reading.model_id, reading.serial)   # what the outcome is about
+                self._last_reading = reading
+            r = protocol.reset_lockout(bridge)
         mute = t("HK_RST_MUTE_AFTER") if r.mask_after == 0xFF and r.status == ResetStatus.NO_PACK else ""
         st = r.status
         if st == ResetStatus.CLEARED:
